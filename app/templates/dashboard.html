@@ -1,0 +1,271 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import score_chip, status_pill, empty_state, analysis_source_badge %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+{% block page_sub %}Live view of buyer discovery, outreach and follow-ups. Only real database records are shown.{% endblock %}
+
+{% block content %}
+{% if first_run %}
+<div class="panel mb-3">
+  <div class="panel-body">
+    <div class="row g-4 align-items-center">
+      <div class="col-lg-7">
+        <div class="eyebrow mb-2">Start here</div>
+        <h2 class="section-title mb-2" style="font-size:20px">No buyers discovered yet</h2>
+        <p class="lead-copy mb-3">The workspace is empty, which is the honest starting point. Connect a search provider and Groq, then run your first live buyer search. Companies are only saved after public research and relevance scoring.</p>
+        <div class="d-flex flex-wrap gap-2">
+          <a class="btn btn-navy" href="{{ url_for('buyers.index') }}">{{ icon('search', 'me-1') }} Find buyers</a>
+          <a class="btn btn-outline-navy" href="{{ url_for('settings.index') }}">Configure integrations</a>
+        </div>
+      </div>
+      <div class="col-lg-5">
+        <div class="panel" style="box-shadow:none">
+          <div class="panel-body tight">
+            <div class="eyebrow mb-2">Setup checklist</div>
+            {% for key, item in integrations.items() %}
+            <div class="integration-row py-2">
+              <span class="dot {{ 'ok' if item.configured }}"></span>
+              <div>
+                <div class="integration-name">{{ item.label }}</div>
+                <div class="integration-detail">{{ item.detail }}</div>
+              </div>
+              <span class="ms-auto {{ 'status-badge ok' if item.configured else 'status-badge pending' }}">{{ 'Ready' if item.configured else 'Set up' }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="quick-grid mb-3">
+  <a class="quick-card" href="{{ url_for('buyers.index') }}">
+    <span class="quick-icon">{{ icon('search') }}</span>
+    <span><span class="t d-block">Find Buyers</span><span class="s">Live external search</span></span>
+    <span class="arrow">{{ icon('chevron') }}</span>
+  </a>
+  <a class="quick-card" href="{{ url_for('companies.index', status='new') }}">
+    <span class="quick-icon">{{ icon('building') }}</span>
+    <span><span class="t d-block">Review New Leads</span><span class="s">{{ stats.new_today }} discovered today</span></span>
+    <span class="arrow">{{ icon('chevron') }}</span>
+  </a>
+  <a class="quick-card" href="{{ url_for('emails.index') }}">
+    <span class="quick-icon">{{ icon('mail') }}</span>
+    <span><span class="t d-block">Write Emails</span><span class="s">{{ stats.drafts_pending }} draft{{ '' if stats.drafts_pending == 1 else 's' }} to review</span></span>
+    <span class="arrow">{{ icon('chevron') }}</span>
+  </a>
+  <a class="quick-card" href="{{ url_for('emails.followups') }}">
+    <span class="quick-icon">{{ icon('clock') }}</span>
+    <span><span class="t d-block">View Follow-ups</span><span class="s">{{ stats.followups_due }} due now</span></span>
+    <span class="arrow">{{ icon('chevron') }}</span>
+  </a>
+</div>
+
+<div class="stat-strip mb-3">
+  <div class="stat"><div class="num">{{ stats.new_today }}</div><div class="lbl">Discovered today</div></div>
+  <div class="stat accent"><div class="num">{{ stats.qualified_total }}</div><div class="lbl">Qualified companies</div></div>
+  <div class="stat"><div class="num">{{ stats.drafts_pending }}</div><div class="lbl">Drafts awaiting review</div></div>
+  <div class="stat {{ 'warn' if stats.followups_due }}"><div class="num">{{ stats.followups_due }}</div><div class="lbl">Follow-ups due</div></div>
+  <div class="stat"><div class="num">{{ stats.replies_week }}</div><div class="lbl">Replies this week</div></div>
+  <div class="stat accent"><div class="num">{{ stats.rfq_count }}</div><div class="lbl">RFQ / quotation stage</div></div>
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Discovered today</div>
+          <div class="panel-sub">Companies added by live searches since midnight UTC</div>
+        </div>
+        <a class="panel-link" href="{{ url_for('companies.index', sort='recent') }}">All companies →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if new_today %}
+        <div class="table-wrap">
+          <table class="table-clean">
+            <thead><tr><th>Company</th><th>Market</th><th>Score</th><th></th></tr></thead>
+            <tbody>
+            {% for company in new_today %}
+              <tr>
+                <td>
+                  <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=company.id) }}">{{ company.name }}</a>
+                  <div class="small text-muted">{{ company.category or 'Category unclassified' }}</div>
+                </td>
+                <td class="text-soft">{{ company.country or '—' }}</td>
+                <td>{{ score_chip(company.lead_score, company.qualification) }}</td>
+                <td class="text-end"><a class="btn btn-xs btn-outline-navy" href="{{ url_for('companies.detail', company_id=company.id) }}">Open</a></td>
+              </tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        {{ empty_state('Nothing discovered today yet', 'Daily discovery may be disabled, or the last run found no new qualified companies. Run a search or check Settings.', url_for('buyers.index'), 'Run a buyer search', 'search') }}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Worth contacting</div>
+          <div class="panel-sub">New leads ranked by transparent relevance score</div>
+        </div>
+        <a class="panel-link" href="{{ url_for('companies.index', status='new') }}">Review all →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if new_leads %}
+        <ul class="list-clean">
+          {% for company in new_leads %}
+          <li class="d-flex align-items-start gap-3">
+            <div class="flex-grow-1">
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=company.id) }}">{{ company.name }}</a>
+              <div class="small text-muted">{{ company.country or 'Country unknown' }} · {{ company.category or 'Unclassified' }}</div>
+              {% if company.research_summary %}<div class="small text-soft mt-1">{{ company.research_summary|truncate(150) }}</div>{% endif %}
+            </div>
+            {{ score_chip(company.lead_score, company.qualification) }}
+            <a class="btn btn-xs btn-navy" href="{{ url_for('emails.new', company_id=company.id) }}">Email</a>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        {{ empty_state('No leads waiting for first contact', 'Every qualified company has moved past the New stage, or none has been saved yet.', url_for('companies.index'), 'Open companies', 'building') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div>
+          <div class="panel-title">Drafts awaiting approval</div>
+          <div class="panel-sub">Review, edit and send explicitly</div>
+        </div>
+        <a class="panel-link" href="{{ url_for('emails.index') }}">Workspace →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if drafts %}
+        <ul class="list-clean">
+          {% for draft in drafts %}
+          <li>
+            <div class="d-flex align-items-center gap-2">
+              <a class="fw-650 text-ink" href="{{ url_for('emails.detail', draft_id=draft.id) }}">{{ draft.company.name if draft.company else 'Unknown company' }}</a>
+              <span class="pill {{ 'green' if draft.status == 'approved' else 'amber' }}">{{ draft.status|title }}</span>
+              <span class="ms-auto small text-muted">{{ draft.updated_at.strftime('%d %b') }}</span>
+            </div>
+            <div class="small text-muted">{{ draft.subject or '(no subject)' }} · {{ draft.to_email or 'no recipient' }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        {{ empty_state('No drafts waiting', 'Generate a personalised email from any company profile. Emails are never sent automatically.', url_for('companies.index'), 'Choose a company', 'mail') }}
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div class="panel-title">Follow-ups due</div>
+        <a class="panel-link" href="{{ url_for('emails.followups') }}">All →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if followups %}
+        <ul class="list-clean">
+          {% for f in followups %}
+          <li class="d-flex align-items-start gap-2">
+            <span class="pill {{ 'red' if f.due_date < today else 'amber' }}">{{ f.due_date.strftime('%d %b') }}</span>
+            <div class="flex-grow-1">
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown' }}</a>
+              <div class="small text-muted">{{ f.note or 'Follow up with this buyer.' }}</div>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No follow-ups due. Sending an email schedules one for seven days later.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div class="panel-title">Replies &amp; opportunities</div>
+        <a class="panel-link" href="{{ url_for('emails.index', tab='replies') }}">Replies →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if replies %}
+        <ul class="list-clean">
+          {% for reply in replies %}
+          <li>
+            <div class="fw-650 text-ink">{{ reply.subject or '(no subject)' }}</div>
+            <div class="small text-muted">{{ reply.from_addr }} · {{ reply.received_at.strftime('%d %b') if reply.received_at else '' }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% elif rfq_leads %}
+        <ul class="list-clean">
+          {% for lead in rfq_leads %}
+          <li class="d-flex align-items-center gap-2">
+            <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=lead.company_id) }}">{{ lead.company.name if lead.company else 'Unknown' }}</a>
+            {{ status_pill(lead.status, lead.status_label) }}
+            <span class="ms-auto small text-muted">{{ lead.quotation_ref or '' }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No replies imported yet. Connect the business mailbox and use “Check replies” in the Email Workspace.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Pipeline</div>
+        <a class="panel-link" href="{{ url_for('pipeline.index') }}">Open →</a>
+      </div>
+      <div class="panel-body tight">
+        {% if pipeline_total %}
+          {% for status, label in status_map.items() %}
+            {% if pipeline_counts.get(status) %}
+            <div class="d-flex align-items-center gap-2 py-1">
+              {{ status_pill(status, label) }}
+              <span class="ms-auto small fw-650">{{ pipeline_counts.get(status) }}</span>
+            </div>
+            {% endif %}
+          {% endfor %}
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No leads in the pipeline yet.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="panel mt-3">
+  <div class="panel-head">
+    <div class="panel-title">Recent activity</div>
+    <a class="panel-link" href="{{ url_for('activity.index') }}">Full log →</a>
+  </div>
+  <div class="panel-body">
+    {% if recent_activity %}
+    <ul class="timeline">
+      {% for activity in recent_activity %}
+      <li>
+        <div class="when">{{ activity.created_at.strftime('%d %b %Y · %H:%M') }} UTC</div>
+        <div class="what">
+          {% if activity.company %}<a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=activity.company_id) }}">{{ activity.company.name }}</a> — {% endif %}{{ activity.description }}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="text-muted mb-0">Activity will appear here as companies are discovered, researched and contacted.</p>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

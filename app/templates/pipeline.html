@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import score_chip, status_pill, empty_state %}
+{% block title %}Sales Pipeline{% endblock %}
+{% block page_title %}Sales Pipeline{% endblock %}
+{% block page_sub %}A deliberately simple pipeline: discovery to purchase order, without CRM overhead.{% endblock %}
+
+{% block content %}
+<div class="row g-3 mb-3">
+  <div class="col-md-4">
+    <div class="panel"><div class="panel-body py-3 d-flex align-items-center gap-3">
+      <span class="quick-icon">{{ icon('funnel') }}</span>
+      <div><div class="num fw-650" style="font-size:20px">{{ total }}</div><div class="small text-muted">Leads in pipeline</div></div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel"><div class="panel-body py-3 d-flex align-items-center gap-3">
+      <span class="quick-icon">{{ icon('clock') }}</span>
+      <div><div class="num fw-650" style="font-size:20px">{{ due_followups|length }}</div><div class="small text-muted">Follow-ups due</div></div>
+    </div></div>
+  </div>
+  <div class="col-md-4">
+    <div class="panel"><div class="panel-body py-3 d-flex align-items-center gap-3">
+      <span class="quick-icon">{{ icon('target') }}</span>
+      <div><div class="num fw-650" style="font-size:20px">{{ columns[2].count }}</div><div class="small text-muted">In qualification / RFQ</div></div>
+    </div></div>
+  </div>
+</div>
+
+{% if total == 0 %}
+<div class="panel"><div class="panel-body">
+  {{ empty_state('The pipeline is empty', 'Save a qualified company from a live search. It enters the pipeline at the New stage, then you control each status change.', url_for('buyers.index'), 'Find buyers', 'funnel') }}
+</div></div>
+{% else %}
+<div class="board mb-3">
+  {% for column in columns %}
+  <div class="board-col">
+    <div class="board-col-head">
+      <div class="board-col-title">{{ column.title }}</div>
+      <span class="pill outline">{{ column.count }}</span>
+    </div>
+    {% for lead in column.leads %}
+    <div class="lead-card">
+      <div class="d-flex align-items-start gap-2">
+        <div class="flex-grow-1 min-w-0">
+          <a class="name d-block text-ink" href="{{ url_for('companies.detail', company_id=lead.company_id) }}">{{ lead.company.name }}</a>
+          <div class="meta">{{ lead.company.country or 'Country unknown' }} · {{ lead.company.category or 'Unclassified' }}</div>
+        </div>
+        {{ score_chip(lead.company.lead_score, lead.company.qualification) }}
+      </div>
+      {% if lead.next_follow_up_date %}
+      <div class="small mt-2 {{ 'text-danger' if lead.next_follow_up_date < today else 'text-muted' }}">{{ icon('clock') }} Follow-up {{ lead.next_follow_up_date.strftime('%d %b') }}</div>
+      {% endif %}
+      {% if lead.rfq_details %}
+      <div class="small text-muted mt-1">RFQ: {{ lead.rfq_details|truncate(60) }}</div>
+      {% endif %}
+      <div class="foot">
+        <select class="lead-status-select" data-lead-id="{{ lead.id }}" data-current="{{ lead.status }}">
+          {% for value, label in statuses %}
+          <option value="{{ value }}" {{ 'selected' if lead.status == value }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <a class="btn btn-xs btn-quiet ms-auto" href="{{ url_for('companies.detail', company_id=lead.company_id) }}">Open</a>
+      </div>
+    </div>
+    {% endfor %}
+    {% if not column.leads %}
+    <div class="small text-muted text-center py-4">No leads</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Follow-ups due</div><a class="panel-link" href="{{ url_for('emails.followups') }}">All →</a></div>
+      <div class="panel-body tight">
+        {% if due_followups %}
+        <ul class="list-clean">
+          {% for f in due_followups %}
+          <li class="d-flex align-items-center gap-2">
+            <span class="pill red">{{ f.due_date.strftime('%d %b') }}</span>
+            <a class="fw-650 text-ink flex-grow-1" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown' }}</a>
+            <span class="small text-muted">{{ f.note|truncate(50) }}</span>
+            <form method="post" action="{{ url_for('emails.complete_followup', followup_id=f.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-xs btn-outline-navy" type="submit">Done</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No follow-ups due today.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Stage reference</div></div>
+      <div class="panel-body">
+        <p class="small text-muted mb-2">Change a card's status directly. Every change is written to the company activity history.</p>
+        <div class="d-flex flex-wrap gap-1">
+          {% for value, label in statuses %}{{ status_pill(value, label) }}{% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/pipeline.js') }}"></script>
+{% endblock %}

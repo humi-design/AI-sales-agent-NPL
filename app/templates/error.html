@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>{{ code }} · Nirmal AI Sales Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=3">
+</head>
+<body>
+<div class="login-form-side" style="min-height:100vh">
+  <div class="login-card text-center">
+    <div class="eyebrow mb-2">Error {{ code }}</div>
+    <h1 class="mb-2">{{ message }}</h1>
+    <p class="sub">If this keeps happening, check the application log in <span class="mono">instance/app.log</span>.</p>
+    <a class="btn btn-navy" href="{{ url_for('dashboard.index') }}">Return to dashboard</a>
+  </div>
+</div>
+</body>
+</html>

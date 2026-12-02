@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import pagination, empty_state %}
+{% block title %}Activity{% endblock %}
+{% block page_title %}Activity{% endblock %}
+{% block page_sub %}Every discovery run, status change and source error is recorded.{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-xl-8">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">Activity log</div>
+        <form method="get" class="ms-auto d-flex gap-2">
+          <select class="form-select form-select-sm" name="kind" onchange="this.form.submit()">
+            <option value="">All activity</option>
+            {% for kind in kinds %}
+            <option value="{{ kind }}" {{ 'selected' if selected_kind == kind }}>{{ kind|replace('_', ' ')|title }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      </div>
+      <div class="panel-body tight">
+        {% if activities %}
+        <ul class="timeline pt-2">
+          {% for activity in activities %}
+          <li>
+            <div class="when">{{ activity.created_at.strftime('%d %b %Y · %H:%M') }} UTC · {{ activity.kind|replace('_', ' ') }}</div>
+            <div class="what">
+              {% if activity.company %}
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=activity.company_id) }}">{{ activity.company.name }}</a> —
+              {% endif %}
+              {{ activity.description }}
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        {{ pagination(pagination, 'activity.index') }}
+        {% else %}
+        {{ empty_state('No activity yet', 'Discovery, research, email and pipeline events will appear here as you use the workspace.', url_for('dashboard.index'), 'Back to dashboard', 'activity') }}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-4">
+    <div class="panel mb-3">
+      <div class="panel-head"><div class="panel-title">Recent search runs</div></div>
+      <div class="panel-body tight">
+        {% if jobs %}
+        <ul class="list-clean">
+          {% for job in jobs %}
+          <li>
+            <div class="d-flex align-items-center gap-2">
+              <span class="pill {{ 'green' if job.status == 'completed' else ('red' if job.status == 'failed' else 'amber') }}">{{ job.status }}</span>
+              <span class="small fw-650 flex-grow-1">{{ job.query_text|truncate(42) }}</span>
+              <span class="small text-muted">{{ job.created_at.strftime('%d %b') }}</span>
+            </div>
+            <div class="small text-muted">{{ job.kind|title }} · {{ job.results_found }} results · {{ job.companies_found }} researched · {{ job.new_companies }} new</div>
+            {% if job.error %}<div class="small text-muted mt-1">{{ job.error|truncate(120) }}</div>{% endif %}
+            <a class="small" href="{{ url_for('buyers.index', job=job.id) }}">Open results →</a>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No search runs recorded.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Source errors</div></div>
+      <div class="panel-body tight">
+        {% if failed_sources %}
+        <ul class="list-clean">
+          {% for source in failed_sources %}
+          <li>
+            <div class="small fw-650">{{ source.kind|replace('_', ' ')|title }}</div>
+            <div class="small text-muted text-break">{{ source.url|truncate(80) }}</div>
+            <div class="small text-muted">{{ source.error or 'Unknown error' }}</div>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No source errors recorded. Blocked or unreachable pages will appear here.</p></div>
+        {% endif %}
+        <div class="divider"></div>
+        <p class="small text-muted mb-0">The full application log is written to <span class="mono">instance/app.log</span>.</p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import empty_state, status_pill %}
+{% block title %}Follow-ups{% endblock %}
+{% block page_title %}Follow-ups{% endblock %}
+{% block page_sub %}Simple reminders so no interested buyer goes cold.{% endblock %}
+
+{% block content %}
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="panel mb-3">
+      <div class="panel-head">
+        <div class="panel-title">Due now</div>
+        <span class="pill {{ 'red' if due else 'green' }} ms-auto">{{ due|length }}</span>
+      </div>
+      <div class="panel-body tight">
+        {% if due %}
+        <ul class="list-clean">
+          {% for f in due %}
+          <li class="d-flex align-items-center gap-2">
+            <span class="pill red">{{ f.due_date.strftime('%d %b') }}</span>
+            <div class="flex-grow-1">
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown company' }}</a>
+              <div class="small text-muted">{{ f.note or 'Follow up with this buyer.' }}</div>
+            </div>
+            {% if f.lead %}{{ status_pill(f.lead.status, f.lead.status_label) }}{% endif %}
+            <form method="post" action="{{ url_for('emails.complete_followup', followup_id=f.id) }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="btn btn-xs btn-outline-navy" type="submit">Done</button>
+            </form>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">Nothing overdue. Follow-ups are created automatically seven days after an email is sent.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Upcoming</div><span class="pill outline ms-auto">{{ upcoming|length }}</span></div>
+      <div class="panel-body tight">
+        {% if upcoming %}
+        <ul class="list-clean">
+          {% for f in upcoming %}
+          <li class="d-flex align-items-center gap-2">
+            <span class="pill amber">{{ f.due_date.strftime('%d %b') }}</span>
+            <div class="flex-grow-1">
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown company' }}</a>
+              <div class="small text-muted">{{ f.note or 'Follow up with this buyer.' }}</div>
+            </div>
+            {% if f.lead %}{{ status_pill(f.lead.status, f.lead.status_label) }}{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No upcoming follow-ups scheduled.</p></div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="panel mb-3">
+      <div class="panel-head"><div class="panel-title">Recently completed</div></div>
+      <div class="panel-body tight">
+        {% if done %}
+        <ul class="list-clean">
+          {% for f in done %}
+          <li class="d-flex align-items-center gap-2">
+            <span class="pill green">Done</span>
+            <div class="flex-grow-1">
+              <a class="small fw-650 text-ink" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown company' }}</a>
+              <div class="small text-muted">{{ f.note or 'Follow-up' }}</div>
+            </div>
+            <span class="small text-muted">{{ f.completed_at.strftime('%d %b') if f.completed_at else '' }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <div class="empty py-4"><p class="mb-0">No completed follow-ups yet.</p></div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><div class="panel-title">Suggested cadence</div></div>
+      <div class="panel-body">
+        <p class="small text-muted mb-2">A simple cadence works better than a complicated CRM:</p>
+        <ol class="small text-soft ps-3 mb-0" style="line-height:1.8">
+          <li>Day 0 — personalised first email.</li>
+          <li>Day 7 — follow up with one new, relevant detail.</li>
+          <li>Day 14 — ask whether the requirement is active or later.</li>
+          <li>Then pause unless the buyer replies.</li>
+        </ol>
+        <div class="divider"></div>
+        <a class="link-quiet" href="{{ url_for('emails.index', tab='drafts') }}">Review drafts →</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

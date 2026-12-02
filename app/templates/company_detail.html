@@ -1,0 +1,341 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import score_chip, status_pill, analysis_source_badge %}
+{% block title %}{{ company.name }}{% endblock %}
+{% block page_title %}Company profile{% endblock %}
+{% block page_sub %}Public research, transparent scoring and outreach history.{% endblock %}
+
+{% block content %}
+<div id="companyDetail" data-company-id="{{ company.id }}">
+  <div class="panel mb-3">
+    <div class="panel-body">
+      <div class="d-flex flex-wrap align-items-start gap-3">
+        <div class="flex-grow-1 min-w-0">
+          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+            <h2 class="section-title" style="font-size:21px">{{ company.name }}</h2>
+            {{ score_chip(company.lead_score, company.qualification) }}
+            {% if company.qualification %}<span class="pill {{ 'green' if company.qualification == 'High' else ('blue' if company.qualification == 'Medium' else 'amber') }}">{{ company.qualification }} fit</span>{% endif %}
+            {{ analysis_source_badge(company.analysis_source) }}
+            <span class="pill {{ 'green' if company.status == 'saved' else ('red' if company.status == 'rejected' else 'outline') }}">Review: {{ company.status }}</span>
+          </div>
+          <div class="text-muted small">
+            {{ company.country or 'Country unknown' }}{% if company.city %} · {{ company.city }}{% endif %} · {{ company.category or 'Buyer type unclassified' }}
+            {% if company.website %} · <a href="{{ company.website }}" target="_blank" rel="noopener noreferrer">{{ company.normalized_domain or company.website }}</a>{% endif %}
+          </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-sm btn-outline-navy" id="researchBtn" type="button">{{ icon('refresh', 'me-1') }} Research company</button>
+          <a class="btn btn-sm btn-navy" href="{{ url_for('emails.new', company_id=company.id) }}">{{ icon('mail', 'me-1') }} Write email</a>
+        </div>
+      </div>
+      <div class="divider"></div>
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <span class="small text-muted">Review status:</span>
+        {% if company.status != 'saved' %}
+        <button class="btn btn-xs btn-outline-navy" data-discovery-status="saved" type="button">Mark as saved</button>
+        {% endif %}
+        {% if company.status != 'rejected' %}
+        <button class="btn btn-xs btn-danger-soft" data-discovery-status="rejected" type="button">Not a fit</button>
+        {% else %}
+        <button class="btn btn-xs btn-outline-navy" data-discovery-status="new" type="button">Restore to new</button>
+        {% endif %}
+        <span class="small text-muted ms-auto">Discovered {{ company.discovered_at.strftime('%d %b %Y') }}{% if company.last_researched_at %} · last researched {{ company.last_researched_at.strftime('%d %b %Y · %H:%M') }} UTC{% endif %}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="detail-grid">
+    <div>
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Company intelligence</div>
+          <span class="panel-sub ms-auto">Public facts separated from AI assessment</span>
+        </div>
+        <div class="panel-body">
+          <div class="fact-label mb-1">Public business description</div>
+          <p class="text-soft mb-3">{{ company.description or 'No public description could be extracted from the company website.' }}</p>
+
+          <dl class="kv mb-3">
+            <dt>Website</dt>
+            <dd>{% if company.website %}<a href="{{ company.website }}" target="_blank" rel="noopener noreferrer">{{ company.website }}</a>{% else %}—{% endif %}</dd>
+            <dt>Country / city</dt>
+            <dd>{{ company.country or 'Not confirmed' }}{% if company.city %} · {{ company.city }}{% endif %}</dd>
+            <dt>Buyer type</dt>
+            <dd>{{ company.category or 'Not classified' }}</dd>
+            <dt>Products mentioned</dt>
+            <dd>{{ company.products or 'No product range could be read.' }}</dd>
+            <dt>Contact page</dt>
+            <dd>{% if company.contact_page %}<a href="{{ company.contact_page }}" target="_blank" rel="noopener noreferrer">Open contact page</a>{% else %}Not found{% endif %}</dd>
+            <dt>LinkedIn</dt>
+            <dd>{% if company.linkedin_url %}<a href="{{ company.linkedin_url }}" target="_blank" rel="noopener noreferrer">Company page</a>{% else %}Not found{% endif %}</dd>
+          </dl>
+
+          <div class="divider"></div>
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <span class="fact-label">AI research assessment</span>
+            {{ analysis_source_badge(company.analysis_source) }}
+          </div>
+          {% if company.research_summary %}
+          <div class="callout ai mb-3">{{ company.research_summary }}</div>
+          {% else %}
+          <p class="text-muted small">No AI summary is stored. Click “Research company” after configuring Groq to generate one.</p>
+          {% endif %}
+
+          {% if company.fastener_relevance %}
+          <div class="fact-label mb-1">Fastener relevance</div>
+          <p class="text-soft small mb-3">{{ company.fastener_relevance }}</p>
+          {% endif %}
+
+          {% if company.recommended_action %}
+          <div class="callout mb-3"><strong>Recommended next action:</strong> {{ company.recommended_action }}</div>
+          {% endif %}
+
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="fact-label mb-1">Why this score</div>
+              {% if company.score_reasons %}
+              <ul class="reason-list">{% for reason in company.score_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+              {% else %}<p class="small text-muted mb-0">No score reasons stored.</p>{% endif %}
+            </div>
+            <div class="col-md-6">
+              <div class="fact-label mb-1">Missing information</div>
+              {% if company.missing_info %}
+              <ul class="reason-list">{% for item in company.missing_info %}<li>{{ item }}</li>{% endfor %}</ul>
+              {% else %}<p class="small text-muted mb-0">Nothing flagged.</p>{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Public contacts</div>
+          <span class="panel-sub ms-auto">Only contacts published by the company</span>
+        </div>
+        <div class="panel-body">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="fact-label mb-1">Business email</div>
+              {% if company.email %}
+              <div class="copy-row">
+                <a class="mono" href="mailto:{{ company.email }}">{{ company.email }}</a>
+                <button class="btn btn-xs btn-quiet" data-copy="{{ company.email }}" type="button">{{ icon('copy') }}</button>
+              </div>
+              {% else %}<p class="small text-muted mb-0">No public business email was found. Do not guess one.</p>{% endif %}
+            </div>
+            <div class="col-md-6">
+              <div class="fact-label mb-1">Phone</div>
+              {% if company.phone %}
+              <div class="copy-row">
+                <span class="mono">{{ company.phone }}</span>
+                <button class="btn btn-xs btn-quiet" data-copy="{{ company.phone }}" type="button">{{ icon('copy') }}</button>
+              </div>
+              {% else %}<p class="small text-muted mb-0">No public phone number found.</p>{% endif %}
+            </div>
+          </div>
+
+          {% if company.procurement_contact %}
+          <div class="mt-3"><div class="fact-label mb-1">Purchasing / procurement contact</div><span class="text-soft">{{ company.procurement_contact }}</span></div>
+          {% endif %}
+
+          {% if company.contacts %}
+          <div class="divider"></div>
+          <div class="fact-label mb-2">Contact records</div>
+          <ul class="list-clean">
+            {% for contact in company.contacts %}
+            <li class="d-flex align-items-center gap-2">
+              <div class="flex-grow-1">
+                <div class="small fw-650">{{ contact.name or 'Public contact' }} <span class="text-muted">· {{ contact.role or 'role unknown' }}</span></div>
+                <div class="small text-muted">{{ contact.email or contact.phone or 'no contact value' }}</div>
+              </div>
+              {% if contact.email %}<a class="btn btn-xs btn-outline-navy" href="mailto:{{ contact.email }}">Email</a>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Notes &amp; RFQ details</div>
+          <span class="panel-sub ms-auto">Private to your workspace</span>
+        </div>
+        <div class="panel-body">
+          <form id="notesForm">
+            <div class="mb-2">
+              <label class="form-label" for="notes">Notes</label>
+              <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="Call notes, requirements, supplier qualification details…">{{ lead.notes or '' }}</textarea>
+            </div>
+            <div class="row g-2">
+              <div class="col-md-6">
+                <label class="form-label" for="rfq_details">RFQ details</label>
+                <textarea class="form-control" id="rfq_details" name="rfq_details" rows="2" placeholder="Part numbers, standards, quantities, materials…">{{ lead.rfq_details or '' }}</textarea>
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="quotation_ref">Quotation reference</label>
+                <input class="form-control mb-2" id="quotation_ref" name="quotation_ref" value="{{ lead.quotation_ref or '' }}" placeholder="e.g. NP-Q-2026-014">
+                <label class="form-label" for="order_status">Order status</label>
+                <input class="form-control" id="order_status" name="order_status" value="{{ lead.order_status or '' }}" placeholder="e.g. awaiting drawing approval">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label" for="next_follow_up_date">Next follow-up date</label>
+                <input class="form-control" id="next_follow_up_date" name="next_follow_up_date" type="date" value="{{ lead.next_follow_up_date.isoformat() if lead.next_follow_up_date else '' }}">
+              </div>
+              <div class="col-md-6 d-flex align-items-end">
+                <button class="btn btn-navy w-100" type="submit">Save notes</button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Activity history</div>
+          <span class="panel-sub ms-auto">{{ activities|length }} recent event{{ '' if activities|length == 1 else 's' }}</span>
+        </div>
+        <div class="panel-body">
+          {% if activities %}
+          <ul class="timeline">
+            {% for activity in activities %}
+            <li>
+              <div class="when">{{ activity.created_at.strftime('%d %b %Y · %H:%M') }} UTC · {{ activity.kind|replace('_', ' ') }}</div>
+              <div class="what">{{ activity.description }}</div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="small text-muted mb-0">No activity recorded yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel mb-3">
+        <div class="panel-head"><div class="panel-title">Lead score</div></div>
+        <div class="panel-body">
+          <div class="d-flex align-items-center gap-3">
+            <span class="score-chip {{ 'score-high' if (company.lead_score or 0) >= 75 else ('score-medium' if (company.lead_score or 0) >= 55 else ('score-low' if (company.lead_score or 0) >= 35 else 'score-none')) }}" style="font-size:22px;padding:9px 13px">{{ company.lead_score or 0 }}<span class="max">/100</span></span>
+            <div>
+              <div class="fw-650">{{ company.qualification or 'Not assessed' }} fit</div>
+              <div class="small text-muted">{{ 'Groq assessment' if company.analysis_source == 'groq' else ('Heuristic pre-screen' if company.analysis_source == 'heuristic' else 'Not assessed') }}</div>
+            </div>
+          </div>
+          <div class="divider"></div>
+          <p class="small text-muted mb-0">The score measures public evidence of product relevance, buyer role, geography, purchasing signals and contact availability. It is not verified purchasing intent.</p>
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Pipeline</div>
+          <span class="pill {{ 'green' if lead.status in ('replied','rfq_received','quotation_sent','po_received','repeat_buyer') else ('red' if lead.status in ('not_a_fit','opted_out') else 'blue') }}" id="leadStatusPill">{{ lead.status_label }}</span>
+        </div>
+        <div class="panel-body">
+          <label class="form-label" for="leadStatusSelect">Pipeline status</label>
+          <select class="form-select mb-3" id="leadStatusSelect" data-current="{{ lead.status }}">
+            {% for value, label in statuses %}
+            <option value="{{ value }}" {{ 'selected' if lead.status == value }}>{{ label }}</option>
+            {% endfor %}
+          </select>
+          <dl class="kv" style="grid-template-columns: 120px 1fr">
+            <dt>Last contact</dt><dd>{{ lead.last_contact_date.strftime('%d %b %Y') if lead.last_contact_date else '—' }}</dd>
+            <dt>Next follow-up</dt><dd>{{ lead.next_follow_up_date.strftime('%d %b %Y') if lead.next_follow_up_date else '—' }}</dd>
+            <dt>Quotation</dt><dd>{{ lead.quotation_ref or '—' }}</dd>
+          </dl>
+
+          <div class="divider"></div>
+          <div class="fact-label mb-2">Open follow-ups</div>
+          {% if followups %}
+          <ul class="list-clean mb-2">
+            {% for f in followups %}
+            <li class="d-flex align-items-center gap-2">
+              <span class="pill {{ 'red' if f.due_date < today else 'amber' }}">{{ f.due_date.strftime('%d %b') }}</span>
+              <span class="small flex-grow-1">{{ f.note or 'Follow up.' }}</span>
+              <button class="btn btn-xs btn-outline-navy" data-followup-done="{{ f.id }}" type="button">Done</button>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="small text-muted">No open follow-ups.</p>
+          {% endif %}
+
+          <form id="followupForm" class="mt-2">
+            <div class="row g-2">
+              <div class="col-7">
+                <input class="form-control form-control-sm" type="date" name="due_date" required>
+              </div>
+              <div class="col-5 d-grid">
+                <button class="btn btn-sm btn-outline-navy" type="submit">Schedule</button>
+              </div>
+              <div class="col-12">
+                <input class="form-control form-control-sm" name="note" placeholder="Follow-up note (optional)">
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Email drafts</div>
+          <a class="panel-link" href="{{ url_for('emails.new', company_id=company.id) }}">New →</a>
+        </div>
+        <div class="panel-body tight">
+          {% if drafts %}
+          <ul class="list-clean">
+            {% for draft in drafts %}
+            <li>
+              <div class="d-flex align-items-center gap-2">
+                <a class="fw-650 text-ink small" href="{{ url_for('emails.detail', draft_id=draft.id) }}">{{ draft.subject or '(no subject)' }}</a>
+                <span class="pill {{ 'green' if draft.status == 'sent' else ('blue' if draft.status == 'approved' else 'amber') }}">{{ draft.status }}</span>
+                <span class="ms-auto small text-muted">{{ draft.updated_at.strftime('%d %b') }}</span>
+              </div>
+              <div class="small text-muted">{{ draft.to_email or 'no recipient' }}</div>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="empty py-4"><p class="mb-0">No drafts yet. Generate one with Groq after reviewing the research.</p></div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head"><div class="panel-title">Sources &amp; research</div></div>
+        <div class="panel-body">
+          <div class="fact-label mb-1">Source URLs</div>
+          {% if company.source_urls %}
+          <ul class="small mb-3 ps-3">
+            {% for source in company.source_urls %}
+            <li class="mb-1"><a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source|truncate(52) }}</a></li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="small text-muted">No source URLs stored.</p>
+          {% endif %}
+          <dl class="kv" style="grid-template-columns: 120px 1fr">
+            <dt>Domain</dt><dd class="mono">{{ company.normalized_domain or '—' }}</dd>
+            <dt>Discovered</dt><dd>{{ company.discovered_at.strftime('%d %b %Y') }}</dd>
+            <dt>Researched</dt><dd>{{ company.last_researched_at.strftime('%d %b %Y · %H:%M') if company.last_researched_at else 'Never' }}</dd>
+          </dl>
+          <button class="btn btn-sm btn-outline-navy w-100 mt-2" id="researchBtnBottom" type="button" onclick="document.getElementById('researchBtn').click()">{{ icon('refresh', 'me-1') }} Refresh public research</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Data integrity</div></div>
+        <div class="panel-body">
+          <p class="small text-muted mb-0">Public facts come from the company's own website and search results. AI assessments are clearly labelled and may be wrong. No contact names, emails, phone numbers, import volumes, certifications or purchasing requirements are invented. A score is not proof of buying intent.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/company.js') }}"></script>
+{% endblock %}

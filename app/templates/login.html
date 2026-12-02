@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Sign in · Nirmal AI Sales Assistant</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}?v=3">
+</head>
+<body>
+<div class="login-wrap">
+  <section class="login-art">
+    <div>
+      <div class="d-flex align-items-center gap-2">
+        <span class="brand-mark">NP</span>
+        <div>
+          <div class="brand-name" style="color:#f7f1e6">Nirmal Precision</div>
+          <div class="brand-sub" style="color:#93a0b5">Private Limited · India</div>
+        </div>
+      </div>
+      <p class="quote mt-5">Find the right international fastener buyers. Research them properly. Write emails worth reading.</p>
+      <p class="sub">A focused sales workspace for Nirmal Precision's industrial fastener exports: daily buyer discovery, company research, personalised outreach and a simple pipeline.</p>
+    </div>
+    <div class="small" style="color:#93a0b5">
+      Metric M4–M36 · DIN standard · SS303/304/316 · A2/A4 · custom components<br>
+      Germany · Italy · France · Poland · Netherlands · UK · USA · Canada
+    </div>
+  </section>
+
+  <section class="login-form-side">
+    <div class="login-card">
+      <div class="brand d-lg-none mb-4">
+        <span class="brand-mark">NP</span>
+        <span>
+          <span class="brand-name d-block">Nirmal</span>
+          <span class="brand-sub">AI Sales Assistant</span>
+        </span>
+      </div>
+      <h1>Sign in</h1>
+      <p class="sub">Restricted access to the Nirmal sales workspace.</p>
+      {% if error %}
+      <div class="alert alert-danger py-2">{{ error }}</div>
+      {% endif %}
+      <form method="post" action="{{ url_for('auth.login') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ next or '' }}">
+        <div class="mb-3">
+          <label class="form-label" for="username">Username</label>
+          <input class="form-control" id="username" name="username" autocomplete="username" required autofocus>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="password">Password</label>
+          <input class="form-control" id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        <button class="btn btn-navy w-100" type="submit">Sign in</button>
+      </form>
+      <p class="form-text mt-3">Credentials are configured with ADMIN_USERNAME and ADMIN_PASSWORD in the server environment. If no password was set, a generated password is printed in the server log on first start.</p>
+    </div>
+  </section>
+</div>
+</body>
+</html>
