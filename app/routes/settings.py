@@ -11,9 +11,10 @@ from ..services import groq_client
 from ..services.discovery import run_daily_discovery
 from ..services.email_service import sync_email_account, test_account
 from ..services.scheduler_service import reschedule, scheduler_state
-from ..services.search_provider import test_provider
+from ..services.search_provider import provider_status, test_provider
 from ..services.settings_service import (
-    get_settings, integration_status, record_check, required_config_status,
+    SEARCH_PROVIDER_LABELS, get_settings, integration_status, record_check,
+    required_config_status, reset_check,
 )
 from ..services.telegram_bot import test_connection as test_telegram
 from ..utils import clean_text, utcnow
@@ -43,6 +44,7 @@ def index():
         settings=settings,
         account=account,
         integrations=integration_status(),
+        providers=provider_status(),
         config_status=required_config_status(),
         scheduler=scheduler_state(),
         jobs=jobs,
@@ -79,7 +81,6 @@ def save_general():
     settings.product_keywords = (_lines(request.form.get("product_keywords", "")) or list(DEFAULT_KEYWORDS))[:30]
     settings.max_new_per_day = parse_int(request.form.get("max_new_per_day"), 15, 1, 50)
     settings.max_results_per_query = parse_int(request.form.get("max_results_per_query"), 6, 2, 10)
-    settings.search_provider = current_app.config.get("SEARCH_PROVIDER", "firecrawl")
     settings.updated_at = utcnow()
     db.session.commit()
     try:
@@ -90,9 +91,31 @@ def save_general():
     return redirect(url_for("settings.index") + "#discovery")
 
 
+@bp.post("/settings/search-provider")
+@limiter.limit("20 per minute")
+def save_search_provider():
+    settings = get_settings()
+    provider = clean_text(request.form.get("search_provider") or "", 20).lower()
+    if provider not in SEARCH_PROVIDER_LABELS:
+        flash("Choose Tavily Search or Brave Search.", "danger")
+        return redirect(url_for("settings.index") + "#search")
+    changed = settings.search_provider != provider
+    settings.search_provider = provider
+    settings.updated_at = utcnow()
+    db.session.commit()
+    if changed:
+        reset_check("search", "Search provider changed; test the selected provider.")
+    flash(f"Search provider set to {SEARCH_PROVIDER_LABELS[provider]}.", "success")
+    return redirect(url_for("settings.index") + "#search")
+
+
 @bp.post("/settings/daily-run")
 @limiter.limit("3 per minute")
 def run_now():
+    status = provider_status()
+    if not status["configured"]:
+        flash(status["message"], "danger")
+        return redirect(url_for("settings.index") + "#search")
     job_id = run_daily_discovery(current_app._get_current_object())
     if not job_id:
         flash("Enable daily discovery before running it.", "warning")
@@ -112,7 +135,7 @@ def test_groq():
 @bp.post("/api/test/search")
 @limiter.limit("10 per minute")
 def test_search():
-    result = test_provider()
+    result = test_provider(get_settings().search_provider)
     record_check("search", result)
     return jsonify(result), (200 if result.get("ok") else 400)
 

@@ -7,18 +7,20 @@ from ..extensions import db
 from ..models import IntegrationCheck, UserSettings
 from ..utils import clean_text, split_csv, utcnow
 
-PROVIDER_KEY_ENV = {
-    "firecrawl": "FIRECRAWL_API_KEY",
-    "brave": "BRAVE_API_KEY",
-    "serpapi": "SERPAPI_API_KEY",
-    "tavily": "TAVILY_API_KEY",
+DEFAULT_SEARCH_PROVIDER = "tavily"
+SEARCH_PROVIDER_LABELS = {
+    "tavily": "Tavily Search",
+    "brave": "Brave Search",
 }
-
+SEARCH_PROVIDER_KEY_ENV = {
+    "tavily": "TAVILY_API_KEY",
+    "brave": "BRAVE_API_KEY",
+}
 REQUIRED_CONFIG = [
     ("GROQ_API_KEY", "Groq API key", "AI", True),
     ("GROQ_MODEL", "Groq model", "AI", False),
-    ("SEARCH_API_KEY", "Search provider API key", "Search", True),
-    ("SEARCH_PROVIDER", "Search provider", "Search", False),
+    ("TAVILY_API_KEY", "Tavily API key", "Search", False),
+    ("BRAVE_API_KEY", "Brave API key", "Search", False),
     ("EMAIL_HOST", "Mail server host", "Email", True),
     ("EMAIL_PORT", "Mail server port", "Email", True),
     ("EMAIL_USERNAME", "Mailbox username", "Email", True),
@@ -39,8 +41,6 @@ def env(name: str, default: str = "") -> str:
 def is_present(name: str) -> bool:
     if name == "EMAIL_USE_TLS":
         return True
-    if name == "SEARCH_PROVIDER":
-        return True
     if name == "EMAIL_PORT":
         return True
     if name == "DATABASE_URL":
@@ -49,12 +49,6 @@ def is_present(name: str) -> bool:
         return bool(env("SECRET_KEY") or current_app.config.get("SECRET_KEY"))
     if name == "ADMIN_PASSWORD_HASH":
         return bool(env("ADMIN_PASSWORD_HASH") or env("ADMIN_PASSWORD") or current_app.config.get("ADMIN_PASSWORD_HASH") or current_app.config.get("ADMIN_PASSWORD"))
-    if name == "SEARCH_API_KEY":
-        return bool(
-            env("SEARCH_API_KEY")
-            or any(env(key) for key in PROVIDER_KEY_ENV.values())
-            or current_app.config.get("SEARCH_API_KEY")
-        )
     return bool(env(name))
 
 
@@ -63,14 +57,10 @@ def config_source(name: str) -> str:
         return CONFIG_SOURCES.get("SECRET_KEY", "generated private file")
     if name == "DATABASE_URL":
         return CONFIG_SOURCES.get("DATABASE_URL", "default SQLite path" if not env("DATABASE_URL") else "environment")
-    if name in ("EMAIL_USE_TLS", "SEARCH_PROVIDER", "EMAIL_PORT"):
+    if name in ("EMAIL_USE_TLS", "EMAIL_PORT"):
         return CONFIG_SOURCES.get(name, "default")
     if name == "ADMIN_PASSWORD_HASH" and not env("ADMIN_PASSWORD_HASH") and env("ADMIN_PASSWORD"):
         return CONFIG_SOURCES.get("ADMIN_PASSWORD", "environment")
-    if name == "SEARCH_API_KEY" and not env("SEARCH_API_KEY"):
-        for key in PROVIDER_KEY_ENV.values():
-            if env(key):
-                return CONFIG_SOURCES.get(key, "environment")
     if not is_present(name):
         return "missing"
     return CONFIG_SOURCES.get(name, "environment")
@@ -93,10 +83,16 @@ def get_groq_model() -> str:
     return env("GROQ_MODEL") or (current_app.config.get("GROQ_MODEL") or "")
 
 
+def selected_search_provider() -> str:
+    return (get_settings().search_provider or DEFAULT_SEARCH_PROVIDER).strip().lower()
+
+
 def get_search_key(provider: str | None = None) -> str:
-    provider = (provider or get_settings().search_provider or current_app.config.get("SEARCH_PROVIDER") or "firecrawl").lower()
-    specific = env(PROVIDER_KEY_ENV.get(provider, ""))
-    return env("SEARCH_API_KEY") or specific or (current_app.config.get("SEARCH_API_KEY") or "")
+    name = (provider or selected_search_provider()).strip().lower()
+    env_name = SEARCH_PROVIDER_KEY_ENV.get(name)
+    if not env_name:
+        return ""
+    return env(env_name) or (current_app.config.get(env_name) or "")
 
 
 def allowed_telegram_ids() -> set[str]:
@@ -162,10 +158,24 @@ def record_check(name: str, result: dict) -> None:
     db.session.commit()
 
 
+def reset_check(name: str, message: str = "") -> None:
+    row = _check(name)
+    if row is None:
+        return
+    row.last_status = "untested"
+    row.last_message = clean_text(message, 300) or None
+    row.last_attempt_at = None
+    row.last_success_at = None
+    db.session.commit()
+
+
 def integration_status() -> dict:
     settings = get_settings()
+    provider = (settings.search_provider or DEFAULT_SEARCH_PROVIDER).lower()
+    provider_label = SEARCH_PROVIDER_LABELS.get(provider, provider)
+    provider_key_env = SEARCH_PROVIDER_KEY_ENV.get(provider, "server API key")
     groq_key = bool(get_groq_key())
-    search_key = bool(get_search_key(settings.search_provider))
+    search_key = bool(get_search_key(provider))
     telegram_token = bool(get_telegram_token())
     telegram_ids = allowed_telegram_ids()
     mailbox = email_configured()
@@ -190,8 +200,10 @@ def integration_status() -> dict:
             (get_groq_model() or "model auto-select") if groq_key else "server API key missing",
         ),
         "search": item(
-            "search", f"Search ({settings.search_provider})", search_key,
-            settings.search_provider if search_key else "server API key missing",
+            "search", "Search provider", search_key,
+            f"{provider_label} selected · {provider_key_env} configured"
+            if search_key else
+            f"{provider_label} selected · {provider_key_env} missing on the server",
         ),
         "telegram": item(
             "telegram", "Telegram", telegram_token and bool(telegram_ids),

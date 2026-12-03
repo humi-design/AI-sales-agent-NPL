@@ -20,6 +20,51 @@
   <span class="mono">public_html</span>, then restart the application.
 </div>
 
+<div class="panel mb-3" id="search">
+  <div class="panel-head">
+    <div class="panel-title">Search provider</div>
+    {{ integration_badge(integrations.search) }}
+  </div>
+  <div class="panel-body">
+    <form method="post" action="{{ url_for('settings.save_search_provider') }}" class="row g-2 align-items-end">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="col-md-5">
+        <label class="form-label" for="search_provider">Provider</label>
+        <select class="form-select" id="search_provider" name="search_provider">
+          {% for provider in providers.available %}
+          <option value="{{ provider.name }}" {{ 'selected' if provider.name == providers.provider }}>{{ provider.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label">Server credential</label>
+        <div class="form-control-plaintext small">
+          <span class="mono">{{ providers.key_env }}</span>
+          <span class="text-muted">· {{ 'present on server' if providers.configured else 'missing on server' }}</span>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <button class="btn btn-navy w-100" type="submit">Save provider</button>
+      </div>
+    </form>
+    <div class="divider"></div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <div class="small text-muted flex-grow-1">
+        {{ providers.message }}
+        All buyer discovery, on-demand searches and lead research use this provider only.
+        There is no automatic fallback to the other provider.
+      </div>
+      <button class="btn btn-sm btn-outline-navy" type="button" data-test="search" data-result-target="searchProviderResult">Test selected provider</button>
+    </div>
+    <div class="alert alert-info small mt-2 mb-0 py-2 d-none" id="searchProviderResult"></div>
+    <div class="small text-muted mt-2">
+      Credentials are read from <span class="mono">TAVILY_API_KEY</span> or
+      <span class="mono">BRAVE_API_KEY</span> in the server environment or private configuration file.
+      They are never requested or displayed in this dashboard.
+    </div>
+  </div>
+</div>
+
 <div class="row g-3 mb-3" id="integrations">
   {% for key, item in integrations.items() %}
   <div class="col-md-6 col-xl-3">
@@ -113,8 +158,8 @@
             <div class="col-md-5">
               <label class="form-label">Search provider</label>
               <div class="form-control-plaintext small">
-                {{ integrations.search.detail }}
-                <span class="text-muted">· set by SEARCH_PROVIDER</span>
+                {{ providers.label }}
+                <a href="#search" class="ms-1">Change</a>
               </div>
             </div>
             <div class="col-12">

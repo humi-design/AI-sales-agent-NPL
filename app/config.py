@@ -108,8 +108,9 @@ class Config:
     GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
     GROQ_MODEL = os.getenv("GROQ_MODEL", "")
 
-    SEARCH_PROVIDER = (os.getenv("SEARCH_PROVIDER", "firecrawl") or "firecrawl").strip().lower()
-    SEARCH_API_KEY = os.getenv("SEARCH_API_KEY", "")
+    SEARCH_PROVIDER = (os.getenv("SEARCH_PROVIDER", "tavily") or "tavily").strip().lower()
+    TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "")
+    BRAVE_API_KEY = os.getenv("BRAVE_API_KEY", "")
 
     TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
     TELEGRAM_ALLOWED_USER_IDS = os.getenv("TELEGRAM_ALLOWED_USER_IDS", "")

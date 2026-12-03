@@ -109,10 +109,9 @@ def search():
         return json_error("Enter a search request or choose at least one filter.")
     if len(query) < 3:
         query = _query_from_form(country, category, product, keywords)
-    if not provider_status().get("configured"):
-        return json_error(
-            "No search provider API key is configured on the server.", 400
-        )
+    status = provider_status()
+    if not status.get("configured"):
+        return json_error(status["message"], 400)
     params = _form_params(country, category, product, keywords) if structured else None
     job = start_search_job(
         current_app._get_current_object(), query, kind="manual", created_by="dashboard",
