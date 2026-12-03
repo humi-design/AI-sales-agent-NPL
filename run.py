@@ -10,6 +10,7 @@ app = create_app()
 if __name__ == "__main__":
     if not app.config.get("DISABLE_BACKGROUND_JOBS"):
         start_scheduler(app)
+    if not app.config.get("DISABLE_TELEGRAM_POLLING"):
         start_polling(app)
     port = int(os.getenv("PORT", "12000"))
     app.run(
