@@ -80,8 +80,16 @@ Python 3.9+ is supported. Modules using union annotations start with
   Telegram notification; classification never changes pipeline status automatically.
 - Telegram `/edit <id> subject <text>` and `/edit <id> body <text>` edit drafts; any edit
   resets the draft to `draft` so it must be approved again before sending.
-- The scheduler and Telegram polling run in-process for local development. On cPanel set
-  `DISABLE_BACKGROUND_JOBS=1` and run `manage.py daily` from cron.
+- Telegram uses long polling only. `_poll_loop()` runs in a daemon thread and must hold
+  its own `app.app_context()` for the whole loop; without it `current_app` raises
+  `RuntimeError` and the thread dies before reading updates. Polling starts from
+  `run.py` and `passenger_wsgi.py`, controlled by `DISABLE_TELEGRAM_POLLING`.
+- At startup the poller calls `getWebhookInfo` and removes a leftover webhook, because
+  Telegram refuses `getUpdates` while one is set. `TELEGRAM_AUTO_DELETE_WEBHOOK=0`
+  disables that cleanup. Never log the webhook URL or token.
+- The scheduler runs in-process for local development. On cPanel set
+  `DISABLE_BACKGROUND_JOBS=1` and run `manage.py daily` from cron. `manage.py telegram`
+  prints safe `getMe`/webhook diagnostics.
 - Deduplication uses `Company.normalized_domain` and the unique `Company.dedupe_key`.
   The pipeline checks both before inserting.
 

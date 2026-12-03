@@ -1,3 +1,6 @@
+import threading
+import time
+
 import pytest
 
 from app.extensions import db
@@ -113,3 +116,116 @@ def test_telegram_test_connection_without_token(app, monkeypatch):
         result = telegram_bot.test_connection()
     assert result["ok"] is False
     assert "token" in result["message"].lower()
+
+
+class _FakeResponse:
+    def __init__(self, data):
+        self._data = data
+
+    def json(self):
+        return self._data
+
+
+def _fake_telegram_post(updates=None, webhook_url=""):
+    state = {"updates_calls": 0, "deleted_webhook": False}
+
+    def post(url, json=None, timeout=None):
+        if url.endswith("/getWebhookInfo"):
+            return _FakeResponse({
+                "ok": True,
+                "result": {"url": webhook_url, "pending_update_count": 0},
+            })
+        if url.endswith("/deleteWebhook"):
+            state["deleted_webhook"] = True
+            return _FakeResponse({"ok": True, "result": True})
+        if url.endswith("/getUpdates"):
+            state["updates_calls"] += 1
+            if state["updates_calls"] == 1:
+                return _FakeResponse({"ok": True, "result": updates or []})
+            return _FakeResponse({"ok": True, "result": []})
+        return _FakeResponse({"ok": True, "result": {}})
+
+    return post, state
+
+
+def test_poll_loop_receives_start_and_help(app, monkeypatch):
+    app.config["TELEGRAM_BOT_TOKEN"] = "123:test-token"
+    app.config["TELEGRAM_ALLOWED_USER_IDS"] = "123"
+    sent = []
+    monkeypatch.setattr(
+        telegram_bot, "send_message",
+        lambda chat_id, text, keyboard=None: sent.append((chat_id, text)) or {"ok": True},
+    )
+    updates = [
+        {"update_id": 1, "message": {"from": {"id": 123, "first_name": "Admin"},
+                                     "chat": {"id": 123}, "text": "/start"}},
+        {"update_id": 2, "message": {"from": {"id": 123, "first_name": "Admin"},
+                                     "chat": {"id": 123}, "text": "/help"}},
+    ]
+    post, state = _fake_telegram_post(updates=updates)
+    monkeypatch.setattr(telegram_bot.requests, "post", post)
+
+    telegram_bot._STOP.clear()
+    thread = threading.Thread(target=telegram_bot._poll_loop, args=(app,), daemon=True)
+    thread.start()
+    deadline = time.time() + 5
+    while time.time() < deadline and len(sent) < 2:
+        time.sleep(0.02)
+    telegram_bot._STOP.set()
+    thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    texts = [text for _, text in sent]
+    assert any("Nirmal AI Sales Assistant is connected" in text for text in texts)
+    assert any("Nirmal AI Sales Assistant commands" in text for text in texts)
+    assert state["updates_calls"] >= 1
+
+
+def test_poll_loop_removes_stale_webhook(app, monkeypatch):
+    app.config["TELEGRAM_BOT_TOKEN"] = "123:test-token"
+    app.config["TELEGRAM_ALLOWED_USER_IDS"] = "123"
+    app.config["TELEGRAM_AUTO_DELETE_WEBHOOK"] = True
+    post, state = _fake_telegram_post(webhook_url="https://old.example/telegram/secret")
+    monkeypatch.setattr(telegram_bot.requests, "post", post)
+
+    with app.app_context():
+        telegram_bot._ensure_polling_mode(app)
+
+    assert state["deleted_webhook"] is True
+
+
+def test_test_connection_rejects_active_webhook(app, monkeypatch):
+    app.config["TELEGRAM_BOT_TOKEN"] = "123:test-token"
+    app.config["TELEGRAM_ALLOWED_USER_IDS"] = "123"
+
+    def fake_api(method, payload=None, timeout=30):
+        if method == "getMe":
+            return {"ok": True, "result": {"username": "testbot"}}
+        if method == "getWebhookInfo":
+            return {"ok": True, "result": {"url": "https://old.example/telegram/secret"}}
+        return {"ok": True, "result": {}}
+
+    monkeypatch.setattr(telegram_bot, "_api", fake_api)
+    with app.app_context():
+        result = telegram_bot.test_connection()
+    assert result["ok"] is False
+    assert "webhook" in result["message"].lower()
+
+
+def test_test_connection_polling_mode(app, monkeypatch):
+    app.config["TELEGRAM_BOT_TOKEN"] = "123:test-token"
+    app.config["TELEGRAM_ALLOWED_USER_IDS"] = "123"
+
+    def fake_api(method, payload=None, timeout=30):
+        if method == "getMe":
+            return {"ok": True, "result": {"username": "testbot"}}
+        if method == "getWebhookInfo":
+            return {"ok": True, "result": {"url": "", "pending_update_count": 2}}
+        return {"ok": True, "result": {}}
+
+    monkeypatch.setattr(telegram_bot, "_api", fake_api)
+    with app.app_context():
+        result = telegram_bot.test_connection()
+    assert result["ok"] is True
+    assert "polling mode" in result["message"].lower()
+    assert "2 update" in result["message"]

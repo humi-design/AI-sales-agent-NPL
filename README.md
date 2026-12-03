@@ -188,9 +188,11 @@ the application.
 | `EMAIL_IMAP_HOST`, `EMAIL_IMAP_PORT`, `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT` | No | Override the shared host/port when the provider uses different servers. |
 | `TELEGRAM_BOT_TOKEN` | Yes for Telegram | BotFather token. |
 | `TELEGRAM_ALLOWED_USER_IDS` | Yes for Telegram | Comma-separated numeric Telegram user IDs. Only these IDs may use the bot. |
+| `TELEGRAM_AUTO_DELETE_WEBHOOK` | No | Default `1`. On startup, remove a leftover webhook that would block polling. |
+| `DISABLE_TELEGRAM_POLLING` | No | Set `1` only when another process owns polling. |
 | `APP_BASE_URL` | No | Public HTTPS URL used for Telegram “open in dashboard” links. |
 | `SESSION_COOKIE_SECURE` | Production | Set `1` when served over HTTPS. |
-| `DISABLE_BACKGROUND_JOBS` | cPanel cron | Set `1` to disable APScheduler and Telegram polling in the web process. |
+| `DISABLE_BACKGROUND_JOBS` | cPanel cron | Set `1` to disable APScheduler. Telegram polling is controlled separately. |
 | `SCHEDULER_TIMEZONE` | No | Default timezone, normally `Asia/Kolkata`. The Settings page can override it. |
 | `RATELIMIT_STORAGE_URI` | No | `memory://` for one process; use Redis for multiple workers. |
 
@@ -264,7 +266,11 @@ CAPTCHAs or paywalls, and it does not invent companies when the provider returns
 4. Press **Test bot** in Settings. The test checks `getMe` and requires at least one
    authorised numeric ID.
 
-The bot uses polling for local development. No public webhook endpoint is exposed.
+The bot uses polling only; no public webhook endpoint is exposed. Polling starts from
+`run.py` and `passenger_wsgi.py`. Because Telegram refuses `getUpdates` while a webhook
+is set, startup calls `getWebhookInfo` and removes a leftover webhook unless
+`TELEGRAM_AUTO_DELETE_WEBHOOK=0`. Run `python manage.py telegram` to check `getMe`,
+webhook state and the authorised-ID count without printing any credential.
 Only numeric IDs in `TELEGRAM_ALLOWED_USER_IDS` are accepted; a database row cannot
 grant access. Drafts can be reviewed with `/draft <id>`, rewritten with `/rewrite <id>`,
 and edited with `/edit <id> subject <text>` or `/edit <id> body <text>`. Email sending is

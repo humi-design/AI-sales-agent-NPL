@@ -1,6 +1,8 @@
 from __future__ import annotations
 import hmac
+import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -18,6 +20,20 @@ _POLL_THREAD = None
 _STOP = threading.Event()
 _CONFIRM_NONCES: dict[int, tuple[str, float]] = {}
 NONCE_TTL = 900
+_MODULE_LOGGER = logging.getLogger("nirmal.telegram")
+
+
+def _log():
+    """Return the Flask logger when an app context exists, else a module logger."""
+    try:
+        return current_app.logger
+    except RuntimeError:
+        return _MODULE_LOGGER
+
+
+def _safe_error(text: str) -> str:
+    """Strip URLs from provider messages before logging or showing them."""
+    return re.sub(r"https?://\S+", "[url redacted]", text or "")[:200]
 
 
 def _token() -> str:
@@ -38,11 +54,64 @@ def _api(method: str, payload: dict | None = None, timeout: int = 30) -> dict:
         )
         data = response.json()
         if not data.get("ok"):
-            current_app.logger.warning("Telegram %s error: %s", method, data.get("description"))
+            _log().warning("Telegram %s error: %s", method, data.get("description"))
         return data
     except Exception as exc:
-        current_app.logger.warning("Telegram %s request failed: %s", method, type(exc).__name__)
+        _log().warning("Telegram %s request failed: %s", method, type(exc).__name__)
         return {"ok": False, "description": f"Request failed: {type(exc).__name__}"}
+
+
+def webhook_status() -> dict:
+    """Return webhook state without exposing the URL, which can contain a secret path."""
+    if not _token():
+        return {"ok": False, "configured": False, "pending_update_count": 0,
+                "message": "Telegram bot token is not configured."}
+    info = _api("getWebhookInfo", {})
+    if not info.get("ok"):
+        return {"ok": False, "configured": False, "pending_update_count": 0,
+                "message": "Telegram webhook status could not be read."}
+    result = info.get("result") or {}
+    configured = bool((result.get("url") or "").strip())
+    return {
+        "ok": True,
+        "configured": configured,
+        "pending_update_count": result.get("pending_update_count") or 0,
+        "last_error": _safe_error(result.get("last_error_message")),
+        "message": (
+            "A webhook is configured; polling cannot receive updates while it is active."
+            if configured else "No webhook configured; the bot receives updates by polling."
+        ),
+    }
+
+
+def _ensure_polling_mode(app) -> None:
+    """This application uses polling, so a leftover webhook must be removed.
+
+    Telegram refuses getUpdates while a webhook is set, which silently stops all
+    incoming messages. The webhook URL is never logged because it may contain a secret.
+    """
+    info = _api("getWebhookInfo", {})
+    if not info.get("ok"):
+        app.logger.warning("Telegram getWebhookInfo failed: %s", info.get("description"))
+        return
+    result = info.get("result") or {}
+    if (result.get("url") or "").strip():
+        if not app.config.get("TELEGRAM_AUTO_DELETE_WEBHOOK", True):
+            app.logger.warning(
+                "A Telegram webhook is configured and blocks polling. Remove it, or "
+                "unset TELEGRAM_AUTO_DELETE_WEBHOOK=0, to let polling receive updates."
+            )
+            return
+        deleted = _api("deleteWebhook", {"drop_pending_updates": False})
+        if deleted.get("ok"):
+            app.logger.warning("Removed a stale Telegram webhook so polling can receive updates.")
+        else:
+            app.logger.error("Could not remove the Telegram webhook: %s", deleted.get("description"))
+    pending = result.get("pending_update_count") or 0
+    if pending:
+        app.logger.info("Telegram reports %s pending update(s) for polling.", pending)
+    if result.get("last_error_message"):
+        app.logger.warning("Telegram webhook last error: %s", _safe_error(result["last_error_message"]))
 
 
 def send_message(chat_id, text: str, keyboard: dict | None = None) -> dict:
@@ -496,43 +565,50 @@ def _handle_message(app, message: dict):
 
 def _poll_loop(app):
     offset = None
-    current_app.logger.info("Telegram polling started")
-    while not _STOP.is_set():
-        token = _token()
-        if not token:
-            time.sleep(15)
-            continue
-        try:
-            response = requests.post(
-                API_ROOT.format(token=token, method="getUpdates"),
-                json={"offset": offset, "timeout": 25, "allowed_updates": ["message", "callback_query"]},
-                timeout=35,
-            )
-            data = response.json()
-        except Exception as exc:
-            current_app.logger.warning("Telegram polling error: %s", type(exc).__name__)
-            time.sleep(10)
-            continue
-        if not data.get("ok"):
-            current_app.logger.warning("Telegram getUpdates error: %s", data.get("description"))
-            time.sleep(15)
-            continue
-        for update in data.get("result") or []:
-            if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
+    # The loop runs in its own thread, so it must own an application context for
+    # the whole lifetime. Without this, current_app (used for logging, config and
+    # database access) raises RuntimeError and the thread dies before reading updates.
+    with app.app_context():
+        app.logger.info("Telegram polling started (polling mode)")
+        _ensure_polling_mode(app)
+        while not _STOP.is_set():
+            token = _token()
+            if not token:
+                time.sleep(15)
                 continue
-            offset = update["update_id"] + 1
             try:
-                with app.app_context():
+                response = requests.post(
+                    API_ROOT.format(token=token, method="getUpdates"),
+                    json={"offset": offset, "timeout": 25,
+                          "allowed_updates": ["message", "callback_query"]},
+                    timeout=35,
+                )
+                data = response.json()
+            except Exception as exc:
+                app.logger.warning("Telegram polling error: %s", type(exc).__name__)
+                time.sleep(10)
+                continue
+            if not data.get("ok"):
+                description = data.get("description") or ""
+                app.logger.warning("Telegram getUpdates error: %s", description)
+                if data.get("error_code") == 409 or "webhook" in description.lower():
+                    _ensure_polling_mode(app)
+                time.sleep(15)
+                continue
+            for update in data.get("result") or []:
+                if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
+                    continue
+                offset = update["update_id"] + 1
+                try:
                     if "message" in update:
                         _handle_message(app, update["message"])
                     elif "callback_query" in update:
                         _handle_callback(app, update["callback_query"])
-            except Exception:
-                current_app.logger.exception("Telegram update handling failed")
-            finally:
-                with app.app_context():
+                except Exception:
+                    app.logger.exception("Telegram update handling failed")
+                finally:
                     db.session.remove()
-    current_app.logger.info("Telegram polling stopped")
+    app.logger.info("Telegram polling stopped")
 
 
 def start_polling(app):
@@ -551,6 +627,8 @@ def start_polling(app):
 
 def stop_polling():
     _STOP.set()
+    if _POLL_THREAD and _POLL_THREAD.is_alive():
+        _POLL_THREAD.join(timeout=5)
 
 
 def notify_reply(message):
@@ -636,7 +714,18 @@ def test_connection() -> dict:
             "ok": False,
             "message": "Bot token is valid, but TELEGRAM_ALLOWED_USER_IDS is empty.",
         }
-    return {
-        "ok": True,
-        "message": f"Telegram connected. {len(ids)} authorised user ID(s) configured.",
-    }
+    hook = webhook_status()
+    if hook.get("configured"):
+        return {
+            "ok": False,
+            "message": (
+                "Bot token is valid, but a Telegram webhook is configured. Polling cannot "
+                "receive updates while a webhook is active. Remove the webhook (the app does "
+                "this automatically on restart) and test again."
+            ),
+        }
+    message = f"Telegram connected in polling mode. {len(ids)} authorised user ID(s) configured."
+    pending = hook.get("pending_update_count") or 0
+    if pending:
+        message += f" {pending} update(s) pending."
+    return {"ok": True, "message": message}
