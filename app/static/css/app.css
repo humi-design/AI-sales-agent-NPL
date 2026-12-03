@@ -487,3 +487,50 @@ textarea.form-control { line-height: 1.6; }
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .kv dd { margin-bottom: 9px; }
 }
+
+/* Live search progress */
+.search-stage-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px; margin-bottom: 12px;
+}
+.search-stage {
+  display: flex; align-items: flex-start; gap: 8px; font-size: 12px;
+  color: var(--muted); padding: 5px 0;
+}
+.search-stage-dot {
+  width: 9px; height: 9px; border-radius: 50%; background: #d6dbe4;
+  flex: 0 0 9px; margin-top: 3px;
+}
+.search-stage.done { color: var(--ink); }
+.search-stage.done .search-stage-dot { background: var(--green); }
+.search-stage.active { color: var(--ink); font-weight: 600; }
+.search-stage.active .search-stage-dot { background: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); }
+.search-stage.failed { color: var(--red); }
+.search-stage.failed .search-stage-dot { background: var(--red); }
+.search-stage-label { line-height: 1.35; }
+.search-stage-message { display: block; font-size: 11px; color: var(--muted); font-weight: 400; }
+.search-current {
+  font-size: 12px; color: var(--ink-soft); background: var(--blue-soft);
+  border-left: 3px solid var(--blue); border-radius: 0 8px 8px 0;
+  padding: 8px 11px; margin-bottom: 10px; min-height: 34px;
+}
+.search-activity { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.search-activity summary {
+  cursor: pointer; font-size: 12px; font-weight: 650; color: var(--ink-soft);
+  list-style: none; display: flex; align-items: center; gap: 6px;
+}
+.search-activity summary::-webkit-details-marker { display: none; }
+.search-activity summary::before { content: "›"; font-size: 16px; color: var(--muted); }
+.search-activity[open] summary::before { transform: rotate(90deg); }
+.search-activity-body {
+  max-height: 260px; overflow-y: auto; margin-top: 8px; padding-right: 4px;
+  font-size: 11.5px; color: var(--ink-soft);
+}
+.activity-event { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px dashed #ece7dc; }
+.activity-event:last-child { border-bottom: 0; }
+.activity-event .when { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.activity-event.warning .message { color: var(--amber); }
+.activity-event.error .message { color: var(--red); }
+@media (max-width: 700px) {
+  .search-stage-list { grid-template-columns: 1fr; }
+}

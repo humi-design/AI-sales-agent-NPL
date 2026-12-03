@@ -19,6 +19,10 @@
   const counters = document.getElementById("jobCounters");
   const interpreted = document.getElementById("jobInterpreted");
   const jobError = document.getElementById("jobError");
+  const jobStages = document.getElementById("jobStages");
+  const jobCurrent = document.getElementById("jobCurrent");
+  const jobActivity = document.getElementById("jobActivity");
+  const cancelButton = document.getElementById("cancelSearchButton");
   let jobId = panel.dataset.jobId ? Number(panel.dataset.jobId) : null;
   let timer = null;
 
@@ -41,7 +45,9 @@
       duplicate: ["outline", "Already in database"],
       low_relevance: ["amber", "Below auto-save threshold"],
       no_data: ["red", "Website unreadable"],
+      unverified: ["amber", "Country unverified"],
       rejected: ["outline", "Rejected"],
+      cancelled: ["outline", "Cancelled"],
       pending: ["outline", "Pending"]
     };
     const item = map[result.outcome] || ["outline", result.outcome || "Unknown"];
@@ -56,6 +62,8 @@
     const category = analysis.buyer_category || company.category || "category unclassified";
     const score = analysis.score || 0;
     const source = analysis.analysis_source === "groq" ? "Groq analysis" : "Heuristic pre-screen";
+    const verification = analysis.verification_status || result.verification_status || company.verification_status || "unverified";
+    const buyerStatus = analysis.buyer_status || result.buyer_status || company.buyer_status || "unverified";
     const reasons = (analysis.score_reasons || []).slice(0, 5);
     const missing = (analysis.missing_information || []).slice(0, 4);
     const actions = [];
@@ -96,6 +104,7 @@
         '<div class="flex-grow-1">' +
           '<div class="result-name">' + esc(name) + "</div>" +
           '<div class="result-meta">' + esc(country) + " · " + esc(category) + " · " + esc(source) + "</div>" +
+      '<div class="result-meta">Verification: ' + esc(verification) + " · Buyer: " + esc(buyerStatus) + "</div>" +
         "</div>" +
         '<span class="score-chip ' + scoreClass(score) + '">' + score + '<span class="max">/100</span></span>' +
       "</div>" +
@@ -109,18 +118,74 @@
       "</div>";
   }
 
+  function renderStages(job) {
+    if (!jobStages) { return; }
+    const stages = (job.progress && job.progress.stages) || [];
+    jobStages.innerHTML = stages.map(function (stage) {
+      const cls = stage.status === "completed" ? "done" :
+        (stage.status === "failed" ? "failed" : (stage.status === "running" ? "active" : ""));
+      return '<div class="search-stage ' + cls + '">' +
+        '<span class="search-stage-dot"></span>' +
+        '<span class="search-stage-label">' + esc(stage.label) +
+        (stage.message ? '<span class="search-stage-message">' + esc(stage.message) + "</span>" : "") +
+        "</span></div>";
+    }).join("");
+  }
+
+  function renderActivity(job) {
+    if (!jobActivity) { return; }
+    const events = (job.events || []).slice(-120);
+    if (!events.length) {
+      jobActivity.innerHTML = '<div class="text-muted">No activity recorded yet.</div>';
+      return;
+    }
+    jobActivity.innerHTML = events.map(function (event) {
+      const level = event.level === "error" ? "error" : (event.level === "warning" ? "warning" : "");
+      const when = event.created_at ? new Date(event.created_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+      return '<div class="activity-event ' + level + '"><span class="when">' + esc(when) + '</span><span class="message">' + esc(event.message) + "</span></div>";
+    }).join("");
+    jobActivity.scrollTop = jobActivity.scrollHeight;
+  }
+
   function renderJob(job) {
     progress.classList.remove("d-none");
-    const running = job.status === "queued" || job.status === "running";
+    const running = ["queued", "running", "cancelling"].indexOf(job.status) >= 0;
+    const stageLabel = (job.progress && job.progress.stage_label) || "";
     statusText.innerHTML = running
-      ? '<span class="spinner"></span> ' + (job.status === "queued" ? "Queued…" : "Searching public sources, reading company websites and scoring relevance…")
-      : (job.status === "completed" ? "Search completed" : "Search failed");
-    counters.innerHTML =
-      (job.max_companies ? '<span class="pill outline">Target ' + job.max_companies + " companies</span>" : "") +
-      '<span class="pill outline">' + job.results_found + " raw results</span>" +
-      '<span class="pill outline">' + job.companies_found + " companies researched</span>" +
-      '<span class="pill green">' + job.new_companies + " new qualified</span>" +
-      (job.duration ? '<span class="pill outline">' + job.duration + "s</span>" : "") +
+      ? '<span class="spinner"></span> ' + esc(stageLabel || (job.status === "queued" ? "Queued…" : "Searching…"))
+      : (job.status === "completed" ? "Search completed" : (job.status === "cancelled" ? "Search cancelled" : "Search failed"));
+
+    renderStages(job);
+    if (jobCurrent) {
+      const bits = [];
+      if (job.progress && job.progress.current_query) { bits.push("Searching: " + job.progress.current_query); }
+      if (job.progress && job.progress.current_company) { bits.push("Company: " + job.progress.current_company); }
+      if (!bits.length && job.progress && job.progress.stage_label) { bits.push(job.progress.stage_label); }
+      const hasStageActivity = (job.progress && (job.progress.stages || []).some(function (stage) {
+        return stage.status !== "pending";
+      })) || false;
+      jobCurrent.textContent = bits.join(" · ") || (
+        (!hasStageActivity && job.status === "completed")
+          ? "This search completed before live stage tracking was enabled. Results are shown below."
+          : "Preparing search…"
+      );
+    }
+
+    const countersData = job.counters || {};
+    const counterItems = [
+      ["Queries", countersData.queries_completed + " / " + countersData.queries_total],
+      ["Raw results", countersData.total_results],
+      ["Directories", countersData.directories_found],
+      ["Data platforms", countersData.data_platforms_found],
+      ["Company sites", countersData.company_sites_found],
+      ["Researched", countersData.companies_researched],
+      ["Verified locations", countersData.verified_companies],
+      ["Qualified buyers", countersData.qualified_buyers],
+      ["Duplicates", countersData.duplicates_removed]
+    ];
+    counters.innerHTML = counterItems.map(function (item) {
+      return '<span class="pill outline">' + esc(item[0]) + ": " + esc(item[1] == null ? 0 : item[1]) + "</span>";
+    }).join("") + (job.duration ? '<span class="pill outline">' + esc(job.duration) + "s</span>" : "") +
       '<span class="pill outline">' + esc(job.provider || "provider") + "</span>";
 
     const params = job.interpreted || {};
@@ -138,9 +203,16 @@
     } else {
       jobError.classList.add("d-none");
     }
+    renderActivity(job);
+
+    if (cancelButton) {
+      cancelButton.classList.toggle("d-none", !running || job.status === "cancelling");
+      cancelButton.disabled = job.status === "cancelling";
+      cancelButton.textContent = job.status === "cancelling" ? "Cancelling…" : "Cancel search";
+    }
 
     const results = (job.results || []).filter(function (r) { return r.outcome !== "rejected"; });
-    if (job.status === "completed" && results.length === 0) {
+    if (!running && results.length === 0) {
       resultsList.innerHTML = '<div class="empty dashed">' +
         '<div class="empty-icon">?</div><h3>No usable company results</h3>' +
         "<p>The search provider returned no accessible company pages for this request. Nothing has been added to the database. Try a broader query, another country, or a different search provider.</p>" +
@@ -150,7 +222,7 @@
     }
 
     if (running) {
-      timer = setTimeout(function () { poll(); }, 2200);
+      timer = setTimeout(function () { poll(); }, 1800);
     }
   }
 
@@ -248,6 +320,28 @@
       input.focus();
     });
   });
+
+  if (cancelButton) {
+    cancelButton.addEventListener("click", async function () {
+      if (!jobId) { return; }
+      const proceed = await NIRMAL.confirm({
+        title: "Cancel search?",
+        body: "The search will stop after the current step. Already verified results remain available.",
+        confirmLabel: "Cancel search",
+        danger: true
+      });
+      if (!proceed) { return; }
+      NIRMAL.setBusy(cancelButton, true, "Cancelling…");
+      try {
+        await NIRMAL.api("/api/search-jobs/" + jobId + "/cancel");
+        NIRMAL.toast("Cancellation requested.", "ok");
+        poll();
+      } catch (err) {
+        NIRMAL.toast(err.message, "error");
+        NIRMAL.setBusy(cancelButton, false);
+      }
+    });
+  }
 
   if (resultsList) {
     resultsList.addEventListener("click", async function (event) {

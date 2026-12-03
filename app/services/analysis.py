@@ -1,8 +1,11 @@
+from __future__ import annotations
 import re
 
 from ..models import DEFAULT_BUYER_CATEGORIES, DEFAULT_COUNTRIES
 from ..utils import clean_text
 from . import groq_client
+from .country_profiles import detect_country, localized_queries, profile_for
+from .qualification import BUYER_STATUSES, qualify_buyer
 
 NIRMAL_PROFILE = """
 Nirmal Precision Private Limited (https://nirmalprecision.com) is an Indian manufacturer
@@ -83,6 +86,7 @@ ANALYSIS_SCHEMA = """{
   "country": "country if visible, else empty string",
   "city": "city if visible, else empty string",
   "buyer_category": "one of: Fastener importer, Fastener distributor, Industrial wholesaler, Fastener stockist, OEM manufacturer, Automotive component manufacturer, Industrial supplier, Engineering procurement company, Not a fastener buyer",
+  "buyer_status": "one of: confirmed_buyer, potential_buyer, manufacturer, not_a_buyer, unverified",
   "products_sold": "products mentioned in the supplied text, or empty string",
   "fastener_relevance": "assessment grounded in quoted product evidence",
   "potential_purchasing_requirements": "potential sourcing needs implied by the supplied text; say 'not stated' when not evidenced",
@@ -105,6 +109,11 @@ ANALYSIS_SCHEMA = """{
 
 def _norm_country(value: str) -> str:
     key = clean_text(value).lower().strip(".")
+    if not key:
+        return ""
+    profile = profile_for(key)
+    if profile.get("name") and profile["name"] != "Unknown":
+        return profile["name"]
     return COUNTRY_ALIASES.get(key, "")
 
 
@@ -128,6 +137,9 @@ def _detect_category(text: str) -> str:
 def heuristic_interpret(text: str, defaults: dict | None = None) -> dict:
     defaults = defaults or {}
     countries = _detect_countries(text)
+    detected = detect_country(text)
+    if detected and detected not in countries:
+        countries.insert(0, detected)
     category = _detect_category(text)
     keywords = [k for k in defaults.get("product_keywords", []) if k.lower() in text.lower()]
     if not keywords:
@@ -173,7 +185,7 @@ Return JSON with this shape:
   "buyer_categories": ["one or more of: {', '.join(DEFAULT_BUYER_CATEGORIES)}"],
   "product_keywords": ["specific fastener / product terms from the request or implied, e.g. DIN 933, A2 stainless steel"],
   "technical_terms": ["DIN 933", "A2", "M8"],
-  "search_queries": ["4-6 concise English web search queries combining product, buyer type and country. Do not use site: operators or social media."],
+  "search_queries": ["4-6 concise web search queries combining product, buyer type and country. Use the target country's primary business language first, then supplementary English queries. Do not use site: operators or social media."],
   "notes": "one sentence on how you interpreted the request"
 }}
 If the request names no country, choose the 3 most relevant default markets and say so in notes.
@@ -214,22 +226,12 @@ def build_queries(params: dict, max_queries: int = 6) -> list[str]:
     countries = params.get("countries") or DEFAULT_COUNTRIES[:3]
     keywords = params.get("product_keywords") or ["Fastener distributor"]
     technical = params.get("technical_terms") or []
-    templates = [
-        '"{kw}" {country} company contact email',
-        "{kw} {country} distributor importer",
-        "{kw} supplier {country} industrial",
-        '"{tech}" distributor {country}',
-    ]
     for country in countries:
-        for kw in keywords[:2]:
-            for template in templates:
-                if "{tech}" in template and not technical:
-                    continue
-                query = template.format(kw=kw, country=country, tech=technical[0] if technical else "")
-                if query not in queries:
-                    queries.append(query)
-                if len(queries) >= max_queries:
-                    return queries
+        for query in localized_queries(country, keywords, technical, limit=max_queries):
+            if query not in queries:
+                queries.append(query)
+            if len(queries) >= max_queries:
+                return queries[:max_queries]
     return queries[:max_queries]
 
 
@@ -251,17 +253,26 @@ def qualification_for(score: int) -> str:
     return "Not a fit"
 
 
-def analyze_company(research: dict, params: dict) -> dict:
+def analyze_company(research: dict, params: dict, source_type: str = "company") -> dict:
     """Return a normalized analysis dict. Uses Groq; falls back to a transparent heuristic."""
     if groq_client.is_configured():
         try:
-            return _groq_analysis(research, params)
+            result = _groq_analysis(research, params)
         except Exception as exc:
             from flask import current_app
 
             current_app.logger.warning("Groq company analysis failed, using heuristic: %s", exc)
-    result = _heuristic_analysis(research, params)
-    result["notes"] = "Heuristic assessment only: Groq AI is not configured or unavailable."
+            result = _heuristic_analysis(research, params)
+            result["notes"] = "Heuristic assessment only: Groq AI is not configured or unavailable."
+    else:
+        result = _heuristic_analysis(research, params)
+        result["notes"] = "Heuristic assessment only: Groq AI is not configured or unavailable."
+    if source_type != "company":
+        result["is_relevant"] = False
+        result["buyer_status"] = "not_a_buyer"
+        result["score"] = min(int(result.get("score") or 0), 25)
+    elif result.get("buyer_status") not in BUYER_STATUSES:
+        result["buyer_status"] = "unverified"
     return result
 
 
@@ -302,6 +313,10 @@ Return JSON exactly matching:
         "country": _norm_country(str(raw.get("country") or "")) or clean_text(str(raw.get("country") or ""), 80),
         "city": clean_text(str(raw.get("city") or ""), 120),
         "buyer_category": clean_text(str(raw.get("buyer_category") or ""), 120),
+        "buyer_status": (
+            str(raw.get("buyer_status") or "unverified")
+            if str(raw.get("buyer_status") or "unverified") in BUYER_STATUSES else "unverified"
+        ),
         "products_sold": clean_text(str(raw.get("products_sold") or ""), 600),
         "fastener_relevance": clean_text(str(raw.get("fastener_relevance") or ""), 800),
         "potential_purchasing_requirements": clean_text(str(raw.get("potential_purchasing_requirements") or ""), 800),
@@ -358,10 +373,12 @@ def _heuristic_analysis(research: dict, params: dict) -> dict:
     }
     total = sum(components.values())
     is_non_company = bool(non_company_hits)
+    buyer_status = qualify_buyer(research, {"buyer_category": _detect_category(text) or "Industrial supplier", "score": total})["status"]
     is_relevant = (
         total >= 40
         and product_score >= 10
         and buyer_score >= 6
+        and buyer_status in ("confirmed_buyer", "potential_buyer")
         and not is_non_company
     )
     if is_non_company:
@@ -395,6 +412,7 @@ def _heuristic_analysis(research: dict, params: dict) -> dict:
         "country": country,
         "city": "",
         "buyer_category": _detect_category(text) or "Industrial supplier",
+        "buyer_status": buyer_status,
         "products_sold": ", ".join(product_hits[:10]),
         "fastener_relevance": (
             "Public website text contains fastener product terms." if product_hits

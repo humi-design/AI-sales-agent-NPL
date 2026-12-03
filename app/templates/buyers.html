@@ -89,13 +89,20 @@
     <div class="panel-head">
       <div class="flex-grow-1">
         <div class="panel-title" id="jobStatusText">Search</div>
-        <div class="panel-sub">Public search results are fetched first, then Groq assesses relevance. AI never invents search results.</div>
+        <div class="panel-sub">Live progress from the running search. Counters update from real backend events only.</div>
       </div>
+      <button class="btn btn-xs btn-outline-navy ms-2" id="cancelSearchButton" type="button">Cancel search</button>
     </div>
     <div class="panel-body">
+      <div class="search-stage-list" id="jobStages"></div>
+      <div class="search-current" id="jobCurrent"></div>
       <div class="d-flex flex-wrap gap-2 mb-2" id="jobCounters"></div>
       <div class="d-flex flex-wrap gap-2 mb-2" id="jobInterpreted"></div>
       <div id="jobError" class="d-none"></div>
+      <details class="search-activity" id="searchActivity">
+        <summary>Search Activity</summary>
+        <div id="jobActivity" class="search-activity-body"></div>
+      </details>
       <div id="resultsList" class="mt-2"></div>
     </div>
   </div>
@@ -145,12 +152,12 @@
         <div class="panel-head"><div class="panel-title">How this search works</div></div>
         <div class="panel-body">
           <ol class="small text-soft ps-3 mb-0" style="line-height:1.7">
-            <li>Free-text requests are interpreted by Groq. Structured filters are used directly.</li>
+            <li>Free-text requests are interpreted into country, product and buyer intent. Structured filters are used directly.</li>
+            <li>Local-language and English queries are generated for the target country.</li>
             <li>The configured search provider returns fresh public web results.</li>
-            <li>Company websites are read only when robots.txt allows it.</li>
-            <li>Public emails, phones and product evidence are extracted.</li>
-            <li>Groq scores each company 0–100 and explains the score.</li>
-            <li>Qualified companies are saved; duplicates are skipped by domain.</li>
+            <li>Directories, data platforms, marketplaces and media are classified and never saved as companies.</li>
+            <li>Company websites are read only when robots.txt allows it. Country evidence is verified deterministically.</li>
+            <li>Buyer evidence, product relevance and contacts are assessed. Unverified companies stay out of the verified-lead list.</li>
           </ol>
         </div>
       </div>

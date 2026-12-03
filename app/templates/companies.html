@@ -31,6 +31,14 @@
           {% endfor %}
         </select>
       </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="verification">Verification</label>
+        <select class="form-select" id="verification" name="verification">
+          <option value="verified" {{ 'selected' if filters.verification == 'verified' }}>Verified only</option>
+          <option value="unverified" {{ 'selected' if filters.verification == 'unverified' }}>Unverified only</option>
+          <option value="all" {{ 'selected' if filters.verification == 'all' }}>All companies</option>
+        </select>
+      </div>
       <div class="col-6 col-lg-1">
         <label class="form-label" for="min_score">Min score</label>
         <select class="form-select" id="min_score" name="min_score">
@@ -69,6 +77,7 @@
             <th class="d-none d-md-table-cell">Market</th>
             <th class="d-none d-lg-table-cell">Buyer type</th>
             <th>Score</th>
+            <th class="d-none d-lg-table-cell">Verification</th>
             <th class="d-none d-md-table-cell">Stage</th>
             <th class="d-none d-lg-table-cell">Discovered</th>
             <th></th>
@@ -84,6 +93,10 @@
             <td class="d-none d-md-table-cell text-soft">{{ company.country or '—' }}{% if company.city %}<div class="small text-muted">{{ company.city }}</div>{% endif %}</td>
             <td class="d-none d-lg-table-cell text-soft">{{ company.category or '—' }}</td>
             <td>{{ score_chip(company.lead_score, company.qualification) }}</td>
+            <td class="d-none d-lg-table-cell">
+              <span class="pill {{ 'green' if company.verification_status == 'verified' else ('amber' if company.verification_status == 'unverified' else 'red') }}">{{ (company.verification_status or 'unverified')|replace('_', ' ')|title }}</span>
+              <div class="small text-muted">{{ (company.buyer_status or 'unverified')|replace('_', ' ')|title if company.buyer_status else 'Unverified' }}</div>
+            </td>
             <td class="d-none d-md-table-cell">
               {% if company.lead %}{{ status_pill(company.lead.status, company.lead.status_label) }}{% else %}<span class="pill outline">No lead</span>{% endif %}
             </td>

@@ -18,13 +18,19 @@ def index():
     week_ago = utcnow() - timedelta(days=7)
 
     new_today = (
-        Company.query.filter(Company.discovered_at >= today_start)
+        Company.query.filter(
+            Company.discovered_at >= today_start,
+            Company.verification_status == "verified",
+        )
         .order_by(Company.lead_score.desc())
         .limit(6)
         .all()
     )
     new_leads = (
-        Company.query.join(Lead).filter(Lead.status == "new", Company.status != "rejected")
+        Company.query.join(Lead).filter(
+            Lead.status == "new", Company.status != "rejected",
+            Company.verification_status == "verified",
+        )
         .order_by(Company.lead_score.desc(), Company.discovered_at.desc())
         .limit(6)
         .all()
@@ -67,8 +73,12 @@ def index():
     user_name = (session.get("user") or "there").split("@")[0]
 
     stats = {
-        "new_today": Company.query.filter(Company.discovered_at >= today_start).count(),
-        "qualified_total": Company.query.filter(Company.status.in_(["new", "saved"])).count(),
+        "new_today": Company.query.filter(
+            Company.discovered_at >= today_start, Company.verification_status == "verified"
+        ).count(),
+        "qualified_total": Company.query.filter(
+            Company.status.in_(["new", "saved"]), Company.verification_status == "verified"
+        ).count(),
         "drafts_pending": len(drafts),
         "followups_due": FollowUp.query.filter(
             FollowUp.done.is_(False), FollowUp.due_date <= utcnow().date()

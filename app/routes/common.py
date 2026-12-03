@@ -1,3 +1,4 @@
+from __future__ import annotations
 import math
 from datetime import datetime
 
@@ -78,6 +79,12 @@ def serialize_company(company: Company) -> dict:
         "status": lead.status if lead else company.status,
         "status_label": LEAD_STATUS_MAP.get(lead.status, lead.status) if lead else company.status,
         "email": company.email,
+        "verification_status": company.verification_status or "unverified",
+        "country_evidence": company.country_evidence or [],
+        "buyer_status": company.buyer_status or "unverified",
+        "buyer_status_reason": company.buyer_status_reason or "",
+        "source_type": company.source_type or "company",
+        "verified_at": company.verified_at.isoformat() if company.verified_at else None,
         "discovered_at": company.discovered_at.isoformat() if company.discovered_at else None,
     }
 
@@ -109,12 +116,32 @@ def serialize_result(result) -> dict:
             "missing_information": analysis.get("missing_information") or [],
             "recommended_action": analysis.get("recommended_action"),
             "analysis_source": analysis.get("analysis_source", "none"),
+            "verification_status": result.verification_status or analysis.get("verification_status", "unverified"),
+            "country_evidence": analysis.get("country_evidence") or [],
+            "buyer_status": result.buyer_status or analysis.get("buyer_status", "unverified"),
+            "buyer_status_reason": analysis.get("buyer_status_reason", ""),
             "errors": analysis.get("errors") or [],
         },
+        "source_type": result.source_type or "company",
+        "target_country": result.target_country or "",
+    }
+
+
+def serialize_event(event) -> dict:
+    return {
+        "id": event.id,
+        "stage": event.stage,
+        "event_type": event.event_type,
+        "level": event.level,
+        "message": event.message,
+        "meta": event.meta or {},
+        "created_at": event.created_at.isoformat() if event.created_at else None,
     }
 
 
 def serialize_job(job) -> dict:
+    from ..services.search_progress import counters_payload, progress_payload
+
     return {
         "id": job.id,
         "kind": job.kind,
@@ -130,6 +157,9 @@ def serialize_job(job) -> dict:
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,
         "duration": job.duration_seconds,
+        "progress": progress_payload(job),
+        "counters": counters_payload(job),
+        "events": [serialize_event(event) for event in (job.events or [])[-200:]],
         "results": [serialize_result(r) for r in job.results],
     }
 

@@ -22,6 +22,7 @@ def index():
     q = clean_text(request.args.get("q", ""), 200)
     country = clean_text(request.args.get("country", ""), 80)
     status = clean_text(request.args.get("status", ""), 40)
+    verification = clean_text(request.args.get("verification", "verified"), 30)
     min_score = parse_int(request.args.get("min_score"), 0, 0, 100)
     sort = request.args.get("sort", "score")
     page = parse_int(request.args.get("page"), 1, 1)
@@ -37,6 +38,10 @@ def index():
         query = query.filter(Company.country == country)
     if status:
         query = query.filter(Lead.status == status)
+    if verification == "verified":
+        query = query.filter(Company.verification_status == "verified")
+    elif verification == "unverified":
+        query = query.filter(Company.verification_status != "verified")
     if min_score:
         query = query.filter(Company.lead_score >= min_score)
     if sort == "recent":
@@ -54,7 +59,8 @@ def index():
         pager=pager,
         countries=sorted(countries),
         statuses=list(LEAD_STATUS_MAP.items()),
-        filters={"q": q, "country": country, "status": status, "min_score": min_score, "sort": sort},
+        filters={"q": q, "country": country, "status": status, "verification": verification,
+                 "min_score": min_score, "sort": sort},
     )
 
 
