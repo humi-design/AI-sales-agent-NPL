@@ -8,7 +8,7 @@ for discovering, researching and emailing international industrial fastener buye
 ## Commands
 
 ```bash
-python3 -m pytest -q          # 57 tests, temporary SQLite, no network
+python3 -m pytest -q          # 68 tests, temporary SQLite, no network
 python3 -m compileall -q app  # syntax check
 python3 run.py                # dev server on PORT (default 12000)
 python3 manage.py status      # config presence + integration status, no secret values
@@ -23,7 +23,7 @@ gitignored, as is `.env` and any `secrets.env`. Bootstrap is vendored under
 
 - `app/__init__.py` is the app factory. It registers blueprints, security headers, error
   handlers, `db.create_all()`, additive schema migrations, the default `UserSettings`
-  row, the search-provider sync and mailbox metadata sync.
+  row, legacy search-provider normalisation and mailbox metadata sync.
 - `app/config.py` loads local `.env`, then an optional private file
   (`NIRMAL_SECRETS_FILE`, default `instance/secrets.env`). OS environment variables win
   over both. It refuses data/database/private paths inside public web directories and
@@ -33,6 +33,11 @@ gitignored, as is `.env` and any `secrets.env`. Bootstrap is vendored under
   `app/services/settings_service.py` exposes presence/status only.
 - `IntegrationCheck` stores the last attempt, last success and a safe message for each
   integration. `EmailAccount` stores only non-secret mailbox metadata and test state.
+- `app/services/search_provider.py` supports exactly Tavily and Brave. The provider
+  selected on Settings is stored in `UserSettings.search_provider` and is the only one
+  used for discovery and research. There is no fallback between providers; missing
+  credentials or provider errors surface to the user. Credentials come only from
+  `TAVILY_API_KEY` / `BRAVE_API_KEY` on the server.
 - `app/services/discovery.py` owns the live search pipeline: query generation, provider
   calls, directory extraction, website research, scoring, dedupe and persistence.
   `SearchJob.max_companies` caps new companies per run; manual searches allow 1-20.

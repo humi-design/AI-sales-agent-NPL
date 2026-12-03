@@ -194,8 +194,9 @@ def _cmd_find(app, chat_id, text: str):
     from .discovery import start_search_job
     from .search_provider import provider_status
 
-    if not provider_status().get("configured"):
-        send_message(chat_id, "No search provider API key is configured on the server.")
+    status = provider_status()
+    if not status.get("configured"):
+        send_message(chat_id, status["message"])
         return
     send_message(chat_id, f"Starting a live buyer search for:\n{text}\n\nI will message you when it finishes.")
     job = start_search_job(app, text, kind="manual", created_by=f"telegram:{chat_id}")

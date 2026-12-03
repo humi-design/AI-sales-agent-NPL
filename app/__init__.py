@@ -215,14 +215,30 @@ def create_app(test_config: dict | None = None) -> Flask:
         _harden_private_files(app)
         from .models import UserSettings
 
-        if db.session.get(UserSettings, 1) is None:
-            db.session.add(UserSettings(id=1))
-            db.session.commit()
+        from .services.search_provider import (
+            DEFAULT_SEARCH_PROVIDER, SUPPORTED_PROVIDER_NAMES,
+        )
         from .services.settings_service import get_settings
 
+        new_settings = db.session.get(UserSettings, 1) is None
+        if new_settings:
+            db.session.add(UserSettings(id=1))
+            db.session.commit()
+
         settings = get_settings()
-        settings.search_provider = app.config.get("SEARCH_PROVIDER", "firecrawl")
-        db.session.commit()
+        configured = (app.config.get("SEARCH_PROVIDER") or "").strip().lower()
+        if new_settings:
+            settings.search_provider = (
+                configured if configured in SUPPORTED_PROVIDER_NAMES
+                else DEFAULT_SEARCH_PROVIDER
+            )
+            db.session.commit()
+        elif settings.search_provider not in SUPPORTED_PROVIDER_NAMES:
+            settings.search_provider = (
+                configured if configured in SUPPORTED_PROVIDER_NAMES
+                else DEFAULT_SEARCH_PROVIDER
+            )
+            db.session.commit()
         if not app.config.get("ADMIN_PASSWORD_HASH") and not app.config.get("ADMIN_PASSWORD"):
             app.logger.error(
                 "Administrator login is not configured. Set ADMIN_PASSWORD_HASH "

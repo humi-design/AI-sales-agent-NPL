@@ -4,7 +4,13 @@ import time
 import requests
 from flask import current_app
 
-from .settings_service import get_search_key, get_settings
+from .settings_service import (
+    DEFAULT_SEARCH_PROVIDER,
+    SEARCH_PROVIDER_KEY_ENV,
+    SEARCH_PROVIDER_LABELS,
+    get_search_key,
+    get_settings,
+)
 
 REQUEST_TIMEOUT = 30
 _LAST_CALL = {"at": 0.0}
@@ -30,6 +36,7 @@ def _sanitize(text: str, key: str = "") -> str:
 
 class BaseProvider:
     name = "base"
+    label = "Search provider"
 
     def __init__(self, api_key: str):
         self.api_key = api_key
@@ -41,133 +48,54 @@ class BaseProvider:
 
     def test(self) -> dict:
         results = self.search("industrial fastener distributor", limit=2)
-        return {"ok": True, "message": f"{self.name} returned {len(results)} result(s).", "results": len(results)}
+        return {
+            "ok": True,
+            "message": f"{self.label} returned {len(results)} result(s).",
+            "results": len(results),
+        }
 
     def _get(self, url, **kwargs):
         _throttle()
         try:
             response = self.session.get(url, timeout=REQUEST_TIMEOUT, **kwargs)
         except requests.RequestException as exc:
-            current_app.logger.warning("%s request failed: %s", self.name, _sanitize(exc, self.api_key))
-            raise SearchProviderError(f"{self.name} request failed.") from exc
+            current_app.logger.warning("%s request failed: %s", self.label, _sanitize(exc, self.api_key))
+            raise SearchProviderError(f"{self.label} request failed.") from exc
         if response.status_code >= 400:
             current_app.logger.warning(
-                "%s returned HTTP %s: %s", self.name, response.status_code,
+                "%s returned HTTP %s: %s", self.label, response.status_code,
                 _sanitize(response.text[:200], self.api_key),
             )
-            raise SearchProviderError(f"{self.name} returned HTTP {response.status_code}.")
+            raise SearchProviderError(f"{self.label} returned HTTP {response.status_code}.")
         try:
             return response.json()
         except ValueError as exc:
-            raise SearchProviderError(f"{self.name} returned a non-JSON response.") from exc
+            raise SearchProviderError(f"{self.label} returned a non-JSON response.") from exc
 
-    def _post(self, url, payload):
+    def _post(self, url, payload, headers=None):
         _throttle()
         try:
-            response = self.session.post(url, json=payload, timeout=REQUEST_TIMEOUT)
+            response = self.session.post(
+                url, json=payload, headers=headers, timeout=REQUEST_TIMEOUT
+            )
         except requests.RequestException as exc:
-            current_app.logger.warning("%s request failed: %s", self.name, _sanitize(exc, self.api_key))
-            raise SearchProviderError(f"{self.name} request failed.") from exc
+            current_app.logger.warning("%s request failed: %s", self.label, _sanitize(exc, self.api_key))
+            raise SearchProviderError(f"{self.label} request failed.") from exc
         if response.status_code >= 400:
             current_app.logger.warning(
-                "%s returned HTTP %s: %s", self.name, response.status_code,
+                "%s returned HTTP %s: %s", self.label, response.status_code,
                 _sanitize(response.text[:200], self.api_key),
             )
-            raise SearchProviderError(f"{self.name} returned HTTP {response.status_code}.")
+            raise SearchProviderError(f"{self.label} returned HTTP {response.status_code}.")
         try:
             return response.json()
         except ValueError as exc:
-            raise SearchProviderError(f"{self.name} returned a non-JSON response.") from exc
-
-
-class FirecrawlProvider(BaseProvider):
-    name = "firecrawl"
-
-    def search(self, query, limit=6, country=None):
-        payload = {"query": query, "limit": max(1, min(limit, 20))}
-        data = None
-        last_error = None
-        for url in ("https://api.firecrawl.dev/v2/search", "https://api.firecrawl.dev/v1/search"):
-            _throttle()
-            try:
-                response = self.session.post(
-                    url,
-                    json=payload,
-                    headers={"Authorization": f"Bearer {self.api_key}"},
-                    timeout=REQUEST_TIMEOUT,
-                )
-                if response.status_code == 404:
-                    continue
-                if response.status_code >= 400:
-                    current_app.logger.warning(
-                        "Firecrawl returned HTTP %s: %s", response.status_code,
-                        _sanitize(response.text[:200], self.api_key),
-                    )
-                    last_error = SearchProviderError(f"Firecrawl returned HTTP {response.status_code}.")
-                    continue
-                data = response.json()
-                break
-            except requests.RequestException as exc:
-                current_app.logger.warning("Firecrawl request failed: %s", _sanitize(exc, self.api_key))
-                last_error = SearchProviderError("Firecrawl request failed.")
-                continue
-            except ValueError:
-                last_error = SearchProviderError("Firecrawl returned a non-JSON response.")
-                continue
-        if data is None:
-            raise last_error or SearchProviderError("Firecrawl search failed.")
-        rows = data.get("data") or []
-        if isinstance(rows, dict):
-            rows = rows.get("web") or []
-        results = []
-        for row in rows:
-            url = row.get("url") or row.get("link")
-            if not url:
-                continue
-            results.append({
-                "title": row.get("title") or "",
-                "url": url,
-                "snippet": row.get("description") or row.get("snippet") or "",
-            })
-        return results[:limit]
-
-
-class BraveProvider(BaseProvider):
-    name = "brave"
-
-    def search(self, query, limit=6, country=None):
-        params = {"q": query, "count": max(1, min(limit, 20))}
-        if country:
-            params["country"] = country
-        data = self._get(
-            "https://api.search.brave.com/res/v1/web/search",
-            params=params,
-            headers={"Accept": "application/json", "X-Subscription-Token": self.api_key},
-        )
-        rows = (data.get("web") or {}).get("results") or []
-        return [
-            {"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("description", "")}
-            for r in rows if r.get("url")
-        ][:limit]
-
-
-class SerpApiProvider(BaseProvider):
-    name = "serpapi"
-
-    def search(self, query, limit=6, country=None):
-        params = {"engine": "google", "q": query, "num": max(1, min(limit, 20)), "api_key": self.api_key}
-        if country:
-            params["gl"] = country
-        data = self._get("https://serpapi.com/search.json", params=params)
-        rows = data.get("organic_results") or []
-        return [
-            {"title": r.get("title", ""), "url": r.get("link", ""), "snippet": r.get("snippet", "")}
-            for r in rows if r.get("link")
-        ][:limit]
+            raise SearchProviderError(f"{self.label} returned a non-JSON response.") from exc
 
 
 class TavilyProvider(BaseProvider):
     name = "tavily"
+    label = "Tavily Search"
 
     def search(self, query, limit=6, country=None):
         payload = {
@@ -185,48 +113,101 @@ class TavilyProvider(BaseProvider):
         ][:limit]
 
 
+class BraveProvider(BaseProvider):
+    name = "brave"
+    label = "Brave Search"
+
+    def search(self, query, limit=6, country=None):
+        params = {"q": query, "count": max(1, min(limit, 20))}
+        if country:
+            params["country"] = country
+        data = self._get(
+            "https://api.search.brave.com/res/v1/web/search",
+            params=params,
+            headers={"Accept": "application/json", "X-Subscription-Token": self.api_key},
+        )
+        rows = (data.get("web") or {}).get("results") or []
+        return [
+            {"title": r.get("title", ""), "url": r.get("url", ""), "snippet": r.get("description", "")}
+            for r in rows if r.get("url")
+        ][:limit]
+
+
 PROVIDERS = {
-    "firecrawl": FirecrawlProvider,
-    "brave": BraveProvider,
-    "serpapi": SerpApiProvider,
     "tavily": TavilyProvider,
+    "brave": BraveProvider,
 }
+SUPPORTED_PROVIDER_NAMES = tuple(PROVIDERS)
+
+
+def _selected_name(name: str | None = None) -> str:
+    return (name or get_settings().search_provider or DEFAULT_SEARCH_PROVIDER).strip().lower()
 
 
 def get_provider(name: str | None = None) -> BaseProvider:
-    settings = get_settings()
-    provider_name = (name or settings.search_provider or "firecrawl").lower()
+    provider_name = _selected_name(name)
     cls = PROVIDERS.get(provider_name)
     if not cls:
         raise SearchProviderError(f"Unknown search provider '{provider_name}'.")
     key = get_search_key(provider_name)
     if not key:
+        key_env = SEARCH_PROVIDER_KEY_ENV.get(provider_name, "server API key")
+        label = SEARCH_PROVIDER_LABELS.get(provider_name, provider_name)
         raise SearchProviderError(
-            f"No API key configured for search provider '{provider_name}' on the server."
+            f"{label} is selected but {key_env} is not configured on the server."
         )
     return cls(key)
 
 
 def provider_status() -> dict:
     settings = get_settings()
-    name = (settings.search_provider or "firecrawl").lower()
+    name = (settings.search_provider or DEFAULT_SEARCH_PROVIDER).lower()
+    label = SEARCH_PROVIDER_LABELS.get(name, name)
+    key_env = SEARCH_PROVIDER_KEY_ENV.get(name, "server API key")
+    configured = bool(get_search_key(name))
+    available = [
+        {
+            "name": provider,
+            "label": SEARCH_PROVIDER_LABELS[provider],
+            "key_env": SEARCH_PROVIDER_KEY_ENV[provider],
+            "configured": bool(get_search_key(provider)),
+        }
+        for provider in PROVIDERS
+    ]
     return {
         "provider": name,
-        "configured": bool(get_search_key(name)),
-        "available": list(PROVIDERS.keys()),
+        "label": label,
+        "key_env": key_env,
+        "configured": configured,
+        "available": available,
+        "message": (
+            f"{label} is selected and {key_env} is configured on the server."
+            if configured else
+            f"{label} is selected but {key_env} is missing on the server. "
+            "Searches are disabled until the selected provider is configured."
+        ),
     }
 
 
 def test_provider(name: str | None = None) -> dict:
+    provider_name = _selected_name(name)
+    label = SEARCH_PROVIDER_LABELS.get(provider_name, provider_name)
+    key_env = SEARCH_PROVIDER_KEY_ENV.get(provider_name, "server API key")
     try:
-        provider = get_provider(name)
+        provider = get_provider(provider_name)
         result = provider.test()
         result["provider"] = provider.name
+        result["provider_label"] = provider.label
         return result
     except SearchProviderError as exc:
         current_app.logger.warning("Search provider test failed: %s", exc)
+        detail = str(exc)
+        message = detail if " is selected but " in detail else f"{label} connection failed: {detail}"
+        if key_env not in message:
+            message += f" Check {key_env} on the server."
         return {
             "ok": False,
-            "message": "Search provider connection failed. Check the server-side API key and provider.",
-            "provider": name or "unknown",
+            "message": message,
+            "provider": provider_name,
+            "provider_label": label,
         }

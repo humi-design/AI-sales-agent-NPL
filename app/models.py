@@ -307,7 +307,7 @@ class UserSettings(db.Model):
     max_new_per_day = db.Column(db.Integer, default=15)
     max_results_per_query = db.Column(db.Integer, default=6)
     groq_model = db.Column(db.String(120))
-    search_provider = db.Column(db.String(40), default="firecrawl")
+    search_provider = db.Column(db.String(40), default="tavily")
     timezone = db.Column(db.String(80), default="Asia/Kolkata")
     last_daily_run_at = db.Column(db.DateTime)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)

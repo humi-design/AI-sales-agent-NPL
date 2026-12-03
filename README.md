@@ -105,7 +105,7 @@ cp .env.example .env
 # Edit .env. At minimum set:
 #   ADMIN_PASSWORD_HASH or ADMIN_PASSWORD
 #   GROQ_API_KEY
-#   SEARCH_API_KEY
+#   TAVILY_API_KEY or BRAVE_API_KEY (then select the provider in Settings)
 #   EMAIL_HOST, EMAIL_PORT, EMAIL_USERNAME, EMAIL_PASSWORD, EMAIL_USE_TLS
 #   TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USER_IDS (optional)
 
@@ -139,8 +139,9 @@ the application.
 | `DATA_DIR` | No | Overrides the `instance/` data directory. Must be outside `public_html`. |
 | `GROQ_API_KEY` | Yes for AI | Groq API key. Groq is the only LLM provider. |
 | `GROQ_MODEL` | No | Specific Groq chat model. Blank auto-selects an available model. |
-| `SEARCH_PROVIDER` | Yes | `firecrawl`, `brave`, `serpapi` or `tavily`. |
-| `SEARCH_API_KEY` | Yes | Search provider key. Provider-specific keys (`FIRECRAWL_API_KEY`, `BRAVE_API_KEY`, `SERPAPI_API_KEY`, `TAVILY_API_KEY`) are also accepted. |
+| `SEARCH_PROVIDER` | Initial default only | `tavily` or `brave`. The provider selected and saved on the Settings page is authoritative. |
+| `TAVILY_API_KEY` | Yes for Tavily | Server-side Tavily credential. Required when Tavily Search is selected. |
+| `BRAVE_API_KEY` | Yes for Brave | Server-side Brave credential. Required when Brave Search is selected. |
 | `EMAIL_HOST` | Yes for email | IMAP/SMTP server hostname. |
 | `EMAIL_PORT` | Yes for email | SMTP port, usually `587` or `465`. IMAP defaults to `993`. |
 | `EMAIL_USERNAME` | Yes for email | Mailbox login. |
@@ -168,8 +169,8 @@ cat > /home/USER/nirmal-secrets.env <<'EOF'
 SECRET_KEY=...
 ADMIN_PASSWORD_HASH=...
 GROQ_API_KEY=...
-SEARCH_PROVIDER=firecrawl
-SEARCH_API_KEY=...
+SEARCH_PROVIDER=tavily
+TAVILY_API_KEY=...
 EMAIL_HOST=mail.example.com
 EMAIL_PORT=465
 EMAIL_USERNAME=sales@example.com
@@ -198,9 +199,13 @@ with a labelled heuristic pre-screen, but AI email generation is disabled.
 
 ### Search
 
-1. Create a Firecrawl, Brave, SerpAPI or Tavily key.
-2. Set `SEARCH_PROVIDER` and `SEARCH_API_KEY`.
-3. Press **Test connection** in Settings. The test makes a small real search call.
+1. Create a Tavily or Brave Search key.
+2. Put `TAVILY_API_KEY` or `BRAVE_API_KEY` in the server configuration.
+3. Open **Settings → Search provider**, choose Tavily Search or Brave Search, and save.
+4. Press **Test selected provider**. The test makes a small real search call.
+   Only the selected provider is used; there is no automatic fallback. If its key is
+   missing or the provider is unavailable, the application shows a clear error and does
+   not switch to the other provider.
 
 Discovery respects robots.txt and site access restrictions. It does not bypass logins,
 CAPTCHAs or paywalls, and it does not invent companies when the provider returns nothing.
@@ -376,11 +381,15 @@ calls. It covers:
 - company research fields for potential purchasing requirements and product compatibility
 - reply classification persistence and safe Telegram reply notifications
 
-The suite passes with **57 tests**.
+The suite passes with **68 tests**.
 
 ### Manual acceptance checks
 
 - Sign in, run a live buyer search, confirm real external results appear.
+- In **Settings → Search provider**, switch between Tavily and Brave; confirm the
+  selection persists after a page reload and that only the selected provider is tested.
+  Remove its server key and confirm the app reports the missing variable instead of
+  falling back to the other provider.
 - Run a filtered search with a country, buyer category, fastener product and company
   limit; confirm the job records the structured filters and stops at the limit.
 - Save a company and repeat the search; confirm no duplicate company is created.
@@ -423,7 +432,7 @@ app/services/discovery.py      live search, research, dedupe and persistence
 app/services/email_generation.py  Groq email generation and rewrites
 app/services/email_service.py  IMAP/SMTP mailbox operations
 app/services/groq_client.py    Groq-only LLM client
-app/services/search_provider.py  Firecrawl/Brave/SerpAPI/Tavily adapters
+app/services/search_provider.py  Tavily and Brave adapters
 app/services/settings_service.py env-only status and integration checks
 app/services/telegram_bot.py   authorised Telegram bot and two-stage sending
 app/services/url_guard.py      SSRF and safe-URL checks
@@ -431,7 +440,7 @@ app/services/website.py        robots-aware public website research
 app/services/scheduler_service.py  APScheduler daily job
 app/templates/                 Bootstrap 5/Jinja UI
 app/static/                    CSS, JS and vendored Bootstrap
-tests/                         pytest suite (57 tests)
+tests/                         pytest suite (68 tests)
 ```
 
 ## Troubleshooting
@@ -441,7 +450,7 @@ tests/                         pytest suite (57 tests)
 | App refuses to start with a public-directory error | Move the app, `DATA_DIR`, SQLite database or secrets file outside `public_html`. |
 | Login always fails | Confirm `ADMIN_PASSWORD_HASH` is a valid Werkzeug hash or `ADMIN_PASSWORD` is set, then restart. There is no default password. |
 | Settings shows a variable as missing | Add it to the server environment or private file and restart Passenger. The page never shows values. |
-| Search says no provider configured | Set `SEARCH_PROVIDER` and `SEARCH_API_KEY`, restart, then **Test connection**. |
+| Search says no provider configured | Add `TAVILY_API_KEY` or `BRAVE_API_KEY`, restart, select that provider in **Settings → Search provider**, then press **Test selected provider**. |
 | Groq says not configured | Set `GROQ_API_KEY`; email generation stays disabled without it. |
 | Email test fails | Check `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, the username and the app password. Gmail/Outlook usually reject normal passwords. |
 | Telegram is silent | Press **/start** in the bot, confirm the numeric ID is in `TELEGRAM_ALLOWED_USER_IDS`, and run **Test bot**. |

@@ -74,7 +74,7 @@
 
   {% if not provider.configured %}
   <div class="alert alert-warning d-flex align-items-center gap-2">
-    <div><strong>Search provider not configured.</strong> Set SEARCH_API_KEY and SEARCH_PROVIDER in the server configuration. Searches are disabled until then — no leads are invented to fill the page.</div>
+    <div><strong>{{ provider.label }} is not configured.</strong> {{ provider.message }} No leads are invented to fill the page.</div>
     <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#search">Configure search</a>
   </div>
   {% endif %}
