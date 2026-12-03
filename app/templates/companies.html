@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_macros.html" import score_chip, status_pill, empty_state, pagination %}
+{% from "_macros.html" import score_chip, status_pill, empty_state, render_pagination %}
 {% block title %}Companies{% endblock %}
 {% block page_title %}Companies{% endblock %}
 {% block page_sub %}Qualified companies saved from live searches, with public research and transparent scoring.{% endblock %}
@@ -56,7 +56,7 @@
 
 <div class="panel">
   <div class="panel-head">
-    <div class="panel-title">{{ pagination.total }} saved compan{{ 'y' if pagination.total == 1 else 'ies' }}</div>
+    <div class="panel-title">{{ pager.total }} saved compan{{ 'y' if pager.total == 1 else 'ies' }}</div>
     <a class="panel-link" href="{{ url_for('buyers.index') }}">{{ icon('search', 'me-1') }} Find more buyers</a>
   </div>
   <div class="panel-body tight">
@@ -97,7 +97,7 @@
         </tbody>
       </table>
     </div>
-    {{ pagination(pagination, 'companies.index') }}
+    {{ render_pagination(pager, 'companies.index') }}
     {% else %}
     {% set filtered = filters.q or filters.country or filters.status or filters.min_score %}
     {{ empty_state('No companies match these filters' if filtered else 'No companies saved yet', 'Change the filters, or run a live buyer search to discover companies from public sources.' if filtered else 'Run a live buyer search. Companies are saved only after public research and relevance scoring.', url_for('buyers.index'), 'Find buyers', 'building') }}

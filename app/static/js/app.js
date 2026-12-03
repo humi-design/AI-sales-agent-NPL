@@ -116,5 +116,18 @@
     });
   });
 
+  document.addEventListener("change", function (event) {
+    if (event.target.matches("[data-auto-submit]") && event.target.form) {
+      event.target.form.submit();
+    }
+  });
+
+  document.addEventListener("click", function (event) {
+    const trigger = event.target.closest("[data-click-target]");
+    if (!trigger) { return; }
+    const target = document.getElementById(trigger.dataset.clickTarget);
+    if (target) { target.click(); }
+  });
+
   window.NIRMAL = { api: api, toast: toast, setBusy: setBusy, confirm: confirmDialog, csrf: csrfToken };
 })();

@@ -13,6 +13,7 @@ from . import analysis as analysis_service
 from .search_provider import SearchProviderError, get_provider
 from .settings_service import get_settings
 from .website import fetch_page, research_company
+from .url_guard import safe_http_url
 
 AUTO_SAVE_SCORE = 55
 MANUAL_MAX_CANDIDATES = 14
@@ -101,6 +102,8 @@ def _apply_analysis(company: Company, research: dict, analysis: dict):
     company.category = (analysis.get("buyer_category") or company.category or "")[:120]
     company.products = (analysis.get("products_sold") or company.products or "")[:2000]
     company.fastener_relevance = analysis.get("fastener_relevance")
+    company.purchasing_requirements = analysis.get("potential_purchasing_requirements")
+    company.product_compatibility = analysis.get("product_compatibility")
     company.lead_score = analysis.get("score", 0)
     company.qualification = analysis.get("qualification")
     company.score_reasons = analysis.get("score_reasons") or []
@@ -155,11 +158,12 @@ def _persist_company(candidate: dict, research: dict, analysis: dict, job: Searc
         return existing, False
 
     company = Company()
-    company.set_identity(name, research.get("website") or candidate.get("url"), country, domain)
+    website = safe_http_url(research.get("website") or candidate.get("url") or "")
+    company.set_identity(name, website or None, country, domain)
     company.status = status
     company.discovered_at = utcnow()
-    sources = list(dict.fromkeys((research.get("sources") or []) + (candidate.get("sources") or [])))
-    company.source_urls = sources[:12]
+    sources = [safe_http_url(item) for item in (research.get("sources") or []) + (candidate.get("sources") or [])]
+    company.source_urls = list(dict.fromkeys(item for item in sources if item))[:12]
     _apply_analysis(company, research, analysis)
     db.session.add(company)
     db.session.flush()
@@ -176,8 +180,11 @@ def _persist_company(candidate: dict, research: dict, analysis: dict, job: Searc
 
 
 def _add_source(job_id, url, kind, status, http_status=None, error=None, company_id=None):
+    safe = safe_http_url(url)
+    if not safe:
+        return
     db.session.add(SourceRecord(
-        search_job_id=job_id, company_id=company_id, url=url[:700], kind=kind,
+        search_job_id=job_id, company_id=company_id, url=safe[:700], kind=kind,
         status=status, http_status=http_status, error=(error or "")[:600] or None,
     ))
 
@@ -269,7 +276,11 @@ def _run_pipeline(app, job_id: int):
             db.session.commit()
 
             limit = MANUAL_MAX_CANDIDATES if job.kind == "manual" else DAILY_MAX_CANDIDATES
-            cap = 15 if job.kind == "manual" else max(1, settings.max_new_per_day or 15)
+            cap = 20 if job.kind == "manual" else max(1, settings.max_new_per_day or 15)
+            if job.max_companies:
+                cap = max(1, min(cap, int(job.max_companies)))
+            if job.kind == "manual":
+                limit = max(limit, min(30, cap * 2))
             existing_keys = {
                 row[0] for row in Company.query.with_entities(Company.dedupe_key).all()
             }
@@ -372,14 +383,20 @@ def _notify_job(app, job_id):
 
 
 def start_search_job(app, query: str, kind: str = "manual", created_by: str = "dashboard",
-                     params: dict | None = None) -> SearchJob:
+                     params: dict | None = None, max_companies: int | None = None) -> SearchJob:
     settings = get_settings()
+    try:
+        requested = int(max_companies or 15)
+    except (TypeError, ValueError):
+        requested = 15
+    requested = max(1, min(20, requested))
     with app.app_context():
         job = SearchJob(
             kind=kind,
             query_text=query,
             interpreted=params or {},
             provider=settings.search_provider,
+            max_companies=requested,
             status="queued",
             created_by=created_by,
         )
@@ -396,7 +413,7 @@ def start_search_job(app, query: str, kind: str = "manual", created_by: str = "d
         return db.session.get(SearchJob, job_id)
 
 
-def run_daily_discovery(app) -> int | None:
+def run_daily_discovery(app, background: bool = True) -> int | None:
     with app.app_context():
         settings = get_settings()
         if not settings.daily_enabled:
@@ -429,6 +446,7 @@ def run_daily_discovery(app) -> int | None:
             query_text="Daily automatic buyer discovery",
             interpreted=params,
             provider=settings.search_provider,
+            max_companies=max(1, min(20, settings.max_new_per_day or 15)),
             status="queued",
             created_by="scheduler",
         )
@@ -440,9 +458,12 @@ def run_daily_discovery(app) -> int | None:
 
     import threading
 
-    threading.Thread(
-        target=_run_pipeline, args=(app, job_id), daemon=True, name=f"daily-job-{job_id}"
-    ).start()
+    if background:
+        threading.Thread(
+            target=_run_pipeline, args=(app, job_id), daemon=True, name=f"daily-job-{job_id}"
+        ).start()
+    else:
+        _run_pipeline(app, job_id)
     return job_id
 
 
@@ -484,9 +505,11 @@ def refresh_company(company_id: int):
     company = db.session.get(Company, company_id)
     if not company:
         return None, "Company not found."
-    target = company.website or (f"https://{company.normalized_domain}" if company.normalized_domain else "")
+    target = safe_http_url(company.website or "")
+    if not target and company.normalized_domain:
+        target = safe_http_url(f"https://{company.normalized_domain}")
     if not target:
-        return company, "No website is stored for this company."
+        return company, "No public website is stored for this company."
     research = research_company(target)
     if not research.get("pages_fetched"):
         return company, "Website could not be read: " + "; ".join(research.get("errors") or ["unknown error"])
@@ -497,8 +520,8 @@ def refresh_company(company_id: int):
     }
     analysis = analysis_service.analyze_company(research, params)
     _apply_analysis(company, research, analysis)
-    sources = list(dict.fromkeys((company.source_urls or []) + (research.get("sources") or [])))
-    company.source_urls = sources[:12]
+    sources = [safe_http_url(item) for item in (company.source_urls or []) + (research.get("sources") or [])]
+    company.source_urls = list(dict.fromkeys(item for item in sources if item))[:12]
     _upsert_contacts(company, research)
     lead = ensure_lead(company)
     lead.score = company.lead_score

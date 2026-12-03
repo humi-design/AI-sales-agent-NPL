@@ -10,7 +10,7 @@ from flask import current_app
 from ..extensions import db
 from ..models import Company, EmailDraft, FollowUp, Lead, SearchJob, SearchResult, TelegramUser
 from ..utils import clean_text, utcnow
-from .settings_service import allowed_telegram_ids, get_secret
+from .settings_service import allowed_telegram_ids, get_telegram_token
 
 API_ROOT = "https://api.telegram.org/bot{token}/{method}"
 _POLL_THREAD = None
@@ -20,7 +20,7 @@ NONCE_TTL = 900
 
 
 def _token() -> str:
-    return get_secret("TELEGRAM_BOT_TOKEN")
+    return get_telegram_token()
 
 
 def public_url() -> str:
@@ -93,10 +93,7 @@ def notify_all(text: str, keyboard: dict | None = None) -> int:
 
 
 def _authorized(telegram_id: str) -> bool:
-    if telegram_id in allowed_telegram_ids():
-        return True
-    row = TelegramUser.query.filter_by(telegram_id=telegram_id).first()
-    return bool(row and row.is_authorized)
+    return bool(telegram_id) and telegram_id in allowed_telegram_ids()
 
 
 def _register_user(user: dict, authorized: bool):
@@ -123,6 +120,10 @@ def _draft_keyboard(draft: EmailDraft) -> dict:
             {"text": "Reject", "callback_data": f"reject:{draft.id}"},
         ],
         [{"text": "Rewrite with AI", "callback_data": f"rewrite:{draft.id}"}],
+        [
+            {"text": "Edit subject", "callback_data": f"edithelp:{draft.id}:subject"},
+            {"text": "Edit body", "callback_data": f"edithelp:{draft.id}:body"},
+        ],
     ]
     url_btn = _url_button("Edit in dashboard", f"/emails/{draft.id}")
     if url_btn:
@@ -159,6 +160,8 @@ def _cmd_start(chat_id, user):
         "/drafts — email drafts awaiting review\n"
         "/draft 12 — view one draft\n"
         "/rewrite 12 — ask Groq to rewrite a draft\n"
+        "/edit 12 subject New subject — edit a draft subject\n"
+        "/edit 12 body New body text — edit a draft body\n"
         "/today — today's discovery summary\n"
         "/followups — follow-ups due\n"
         "/rfq — leads at RFQ / quotation stage\n"
@@ -177,7 +180,9 @@ def _cmd_help(chat_id):
         "Email\n"
         "/drafts — drafts awaiting approval\n"
         "/draft <id> — full draft with Approve / Reject\n"
-        "/rewrite <id> — regenerate the draft with Groq\n\n"
+        "/rewrite <id> — regenerate the draft with Groq\n"
+        "/edit <id> subject <text> — change the subject\n"
+        "/edit <id> body <text> — change the body\n\n"
         "Pipeline\n"
         "/followups — follow-ups due today or overdue\n"
         "/rfq — RFQ and quotation stage leads\n\n"
@@ -190,7 +195,7 @@ def _cmd_find(app, chat_id, text: str):
     from .search_provider import provider_status
 
     if not provider_status().get("configured"):
-        send_message(chat_id, "No search provider API key is configured. Add it in Settings first.")
+        send_message(chat_id, "No search provider API key is configured on the server.")
         return
     send_message(chat_id, f"Starting a live buyer search for:\n{text}\n\nI will message you when it finishes.")
     job = start_search_job(app, text, kind="manual", created_by=f"telegram:{chat_id}")
@@ -267,6 +272,43 @@ def _cmd_rewrite(chat_id, arg: str):
         send_message(chat_id, "Rewrite failed. Check the application log.")
 
 
+def _cmd_edit(chat_id, arg: str):
+    parts = (arg or "").split(" ", 2)
+    if len(parts) < 3:
+        send_message(chat_id, "Usage: /edit <draft id> subject <text> or /edit <draft id> body <text>")
+        return
+    draft_id, field, value = parts[0], parts[1].lower(), parts[2].strip()
+    if field not in ("subject", "body"):
+        send_message(chat_id, "Edit only 'subject' or 'body'.")
+        return
+    draft = _find_draft(draft_id)
+    if not draft:
+        send_message(chat_id, "Draft not found.")
+        return
+    if draft.status == "sent":
+        send_message(chat_id, "Sent emails cannot be edited.")
+        return
+    if not value:
+        send_message(chat_id, "The new text cannot be empty.")
+        return
+    if field == "subject":
+        draft.subject = value[:300]
+    else:
+        draft.body = value[:20000]
+    draft.status = "draft"
+    draft.ai_generated = False
+    draft.mailbox_saved = False
+    draft.mailbox_note = "Edited from Telegram. Saved locally only."
+    try:
+        from .discovery import log_activity
+
+        log_activity(draft.company, "draft_edited", f"Email draft edited in Telegram ({field}).", lead=draft.lead)
+    except Exception:
+        pass
+    db.session.commit()
+    send_message(chat_id, "Draft updated. It must be approved again before sending.\n\n" + _draft_text(draft), _draft_keyboard(draft))
+
+
 def _cmd_today(chat_id):
     today = utcnow().date()
     start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -327,11 +369,13 @@ def _cmd_rfq(chat_id):
 def _handle_callback(app, callback: dict):
     callback_id = callback.get("id")
     user = callback.get("from") or {}
-    telegram_id = str(user.get("id"))
+    telegram_id = str(user.get("id") or "")
     message = callback.get("message") or {}
     chat_id = (message.get("chat") or {}).get("id")
     message_id = message.get("message_id")
-    data = callback.get("data") or ""
+    data = (callback.get("data") or "")[:200]
+    if not callback_id or not telegram_id or chat_id is None or not data:
+        return
 
     if not _authorized(telegram_id):
         answer_callback(callback_id, "Not authorised.")
@@ -391,20 +435,25 @@ def _handle_callback(app, callback: dict):
         edit_message(chat_id, message_id, "Send cancelled. The draft remains approved in the dashboard.")
     elif action == "rewrite":
         _cmd_rewrite(chat_id, draft_id)
+    elif action == "edithelp":
+        field = nonce if nonce in ("subject", "body") else "subject"
+        send_message(chat_id, f"Send: /edit {draft_id} {field} <new text>")
 
 
 def _handle_message(app, message: dict):
     user = message.get("from") or {}
-    telegram_id = str(user.get("id"))
+    telegram_id = str(user.get("id") or "")
     chat_id = (message.get("chat") or {}).get("id")
-    text = (message.get("text") or "").strip()
+    text = (message.get("text") or "").strip()[:1000]
+    if not telegram_id or chat_id is None:
+        return
     authorized = _authorized(telegram_id)
     _register_user(user, authorized)
     if not authorized:
         send_message(
             chat_id,
             f"Not authorised.\nYour Telegram user ID is {telegram_id}.\n"
-            "Add it to TELEGRAM_ALLOWED_USER_IDS in Settings or .env, then try again.",
+            "Ask the server administrator to add it to TELEGRAM_ALLOWED_USER_IDS.",
         )
         return
     if not text.startswith("/"):
@@ -431,6 +480,8 @@ def _handle_message(app, message: dict):
         _cmd_draft(chat_id, argument)
     elif command == "/rewrite":
         _cmd_rewrite(chat_id, argument)
+    elif command == "/edit":
+        _cmd_edit(chat_id, argument)
     elif command == "/today":
         _cmd_today(chat_id)
     elif command == "/followups":
@@ -465,6 +516,8 @@ def _poll_loop(app):
             time.sleep(15)
             continue
         for update in data.get("result") or []:
+            if not isinstance(update, dict) or not isinstance(update.get("update_id"), int):
+                continue
             offset = update["update_id"] + 1
             try:
                 with app.app_context():
@@ -496,6 +549,26 @@ def start_polling(app):
 
 def stop_polling():
     _STOP.set()
+
+
+def notify_reply(message):
+    if not _token():
+        return 0
+    company = message.company.name if message.company else "Unknown company"
+    classification = message.classification or "unclassified"
+    text = (
+        f"New reply from {company}\n"
+        f"From: {message.from_addr or 'unknown'}\n"
+        f"Subject: {message.subject or '(no subject)'}\n"
+        f"Classification: {classification}\n\n"
+        f"{clean_text(message.snippet or message.body or '', 500)}"
+    )
+    rows = []
+    if message.company_id:
+        url_btn = _url_button("Open company", f"/companies/{message.company_id}")
+        if url_btn:
+            rows.append([url_btn])
+    return notify_all(text, _kb(rows) if rows else None)
 
 
 def notify_search_complete(job: SearchJob):
@@ -551,15 +624,17 @@ def notify_followups_due():
 
 def test_connection() -> dict:
     if not _token():
-        return {"ok": False, "message": "No Telegram bot token configured."}
+        return {"ok": False, "message": "Telegram bot token is not configured on the server."}
     data = _api("getMe", {})
     if not data.get("ok"):
-        return {"ok": False, "message": data.get("description") or "Telegram rejected the token."}
-    bot = data.get("result") or {}
+        return {"ok": False, "message": "Telegram rejected the configured bot token."}
     ids = allowed_telegram_ids()
+    if not ids:
+        return {
+            "ok": False,
+            "message": "Bot token is valid, but TELEGRAM_ALLOWED_USER_IDS is empty.",
+        }
     return {
         "ok": True,
-        "message": f"Connected as @{bot.get('username')}. {len(ids)} authorised user(s) configured.",
-        "bot": bot.get("username"),
-        "authorised_users": sorted(ids),
+        "message": f"Telegram connected. {len(ids)} authorised user ID(s) configured.",
     }

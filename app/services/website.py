@@ -7,6 +7,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from ..utils import clean_text, extract_emails, extract_phones, normalize_domain
+from .url_guard import check_public_url
 
 USER_AGENT = (
     "NirmalBuyerResearchBot/1.0 (+https://nirmalprecision.com; business research; "
@@ -44,6 +45,30 @@ def _throttle():
     _LAST_FETCH["at"] = time.time()
 
 
+class UnsafeDestination(Exception):
+    pass
+
+
+def _http_get(url: str, timeout, headers: dict, stream: bool = False):
+    current = url
+    for _ in range(4):
+        allowed, reason = check_public_url(current)
+        if not allowed:
+            raise UnsafeDestination(reason)
+        response = requests.get(
+            current, timeout=timeout, headers=headers, allow_redirects=False, stream=stream
+        )
+        if response.status_code in (301, 302, 303, 307, 308):
+            location = response.headers.get("Location")
+            response.close()
+            if not location:
+                raise UnsafeDestination("redirect without a destination")
+            current = urljoin(current, location)
+            continue
+        return response
+    raise UnsafeDestination("too many redirects")
+
+
 def _robots_for(base_url: str) -> robotparser.RobotFileParser | None:
     netloc = urlparse(base_url).netloc.lower()
     now = time.time()
@@ -53,37 +78,38 @@ def _robots_for(base_url: str) -> robotparser.RobotFileParser | None:
     parser = robotparser.RobotFileParser()
     parser.set_url(f"{urlparse(base_url).scheme}://{netloc}/robots.txt")
     try:
-        response = requests.get(
-            parser.url, timeout=6, headers={"User-Agent": USER_AGENT}, allow_redirects=True
-        )
-        if response.status_code == 200:
-            parser.parse(response.text.splitlines())
-        elif response.status_code in (401, 403):
-            parser.parse(["User-agent: *", "Disallow: /"])
-        else:
-            parser.parse(["User-agent: *", "Allow: /"])
-    except requests.RequestException:
+        response = _http_get(parser.url, 6, {"User-Agent": USER_AGENT})
+        try:
+            if response.status_code == 200:
+                parser.parse(response.text.splitlines())
+            elif response.status_code in (401, 403):
+                parser.parse(["User-agent: *", "Disallow: /"])
+            else:
+                parser.parse(["User-agent: *", "Allow: /"])
+        finally:
+            response.close()
+    except (requests.RequestException, UnsafeDestination):
         parser = None
     _ROBOTS_CACHE[netloc] = (now + 3600, parser)
     return parser
 
 
 def fetch_page(url: str) -> dict:
-    parsed = urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        return {"ok": False, "error": "Invalid URL", "status": None, "url": url}
+    allowed, _reason = check_public_url(url)
+    if not allowed:
+        return {"ok": False, "error": "Blocked: URL is not a public HTTP/HTTPS destination.", "status": None, "url": url}
     robots = _robots_for(url)
     if robots is not None and not robots.can_fetch(USER_AGENT, url):
         return {"ok": False, "error": "Blocked by robots.txt", "status": None, "url": url, "robots_blocked": True}
     _throttle()
     try:
-        response = requests.get(
-            url,
-            timeout=REQUEST_TIMEOUT,
-            headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
-            allow_redirects=True,
+        response = _http_get(
+            url, REQUEST_TIMEOUT,
+            {"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
             stream=True,
         )
+    except UnsafeDestination:
+        return {"ok": False, "error": "Blocked: URL redirects to a non-public destination.", "status": None, "url": url}
     except requests.RequestException as exc:
         return {"ok": False, "error": f"Request failed: {type(exc).__name__}", "status": None, "url": url}
     try:

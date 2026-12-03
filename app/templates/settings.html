@@ -2,8 +2,8 @@
 {% from "_icons.html" import icon %}
 {% from "_macros.html" import integration_badge %}
 {% block title %}Settings{% endblock %}
-{% block page_title %}Settings{% endblock %}
-{% block page_sub %}Connect integrations, control daily discovery and secure the workspace.{% endblock %}
+{% block page_title %}Server configuration{% endblock %}
+{% block page_sub %}Credentials are read from the server environment or a private configuration file. They are never entered or displayed in the dashboard.{% endblock %}
 
 {% block content %}
 {% set integration_meta = {
@@ -12,6 +12,13 @@
   'telegram': ('Telegram assistant', 'Mobile search, drafts and two-step sending'),
   'email': ('Business email', 'Sending, mailbox drafts and replies')
 } %}
+
+<div class="callout mb-3">
+  <strong>Server-side credentials only.</strong>
+  This page shows presence and connection status. It never shows API keys, tokens, passwords or partial values.
+  Configure the variables listed below in the cPanel environment or in a private file outside
+  <span class="mono">public_html</span>, then restart the application.
+</div>
 
 <div class="row g-3 mb-3" id="integrations">
   {% for key, item in integrations.items() %}
@@ -24,8 +31,18 @@
         </div>
         <div class="small text-muted mb-2">{{ integration_meta.get(key, ('', item.label))[1] }}</div>
         <div class="small text-soft text-break mb-2">{{ item.detail }}</div>
-        <button class="btn btn-xs btn-outline-navy" type="button" data-test="{{ 'telegram' if key == 'telegram' else key }}">Test connection</button>
-        <div class="alert alert-info small mt-2 mb-0 py-2 d-none" id="testResult-{{ 'telegram' if key == 'telegram' else key }}"></div>
+        <div class="small text-muted mb-2">
+          {% if item.last_success_at %}
+          Last successful test: {{ item.last_success_at.strftime('%d %b %Y · %H:%M') }} UTC
+          {% elif item.last_attempt_at %}
+          Last test failed: {{ item.last_attempt_at.strftime('%d %b %Y · %H:%M') }} UTC
+          {% else %}
+          Not tested yet.
+          {% endif %}
+        </div>
+        {% if item.last_message %}<div class="small text-muted mb-2">{{ item.last_message }}</div>{% endif %}
+        <button class="btn btn-xs btn-outline-navy" type="button" data-test="{{ key }}">Test connection</button>
+        <div class="alert alert-info small mt-2 mb-0 py-2 d-none" id="testResult-{{ key }}"></div>
       </div>
     </div>
   </div>
@@ -34,46 +51,45 @@
 
 <div class="row g-3">
   <div class="col-xl-7">
-    <div class="panel mb-3" id="search">
+    <div class="panel mb-3" id="config">
       <div class="panel-head">
-        <div class="panel-title">Groq &amp; search credentials</div>
-        <span class="panel-sub ms-auto">Secrets are encrypted at rest and never shown again</span>
+        <div class="panel-title">Required server configuration</div>
+        <span class="panel-sub ms-auto">Values are never rendered</span>
       </div>
       <div class="panel-body">
-        <form method="post" action="{{ url_for('settings.save_secrets') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="row g-2">
-            <div class="col-md-7">
-              <label class="form-label" for="groq_api_key">Groq API key</label>
-              <input class="form-control" id="groq_api_key" name="groq_api_key" type="password" autocomplete="off"
-                     placeholder="{{ 'Configured — leave blank to keep' if secret_sources.groq != 'none' else 'gsk_…' }}">
-              <div class="form-text">Source: {{ secret_sources.groq }}. Groq is the only LLM provider used.</div>
-            </div>
-            <div class="col-md-5">
-              <label class="form-label" for="groq_model">Groq model</label>
-              <input class="form-control" id="groq_model" name="groq_model" list="groqModelList" value="{{ settings.groq_model or '' }}" placeholder="Auto-select available model">
-              <datalist id="groqModelList"></datalist>
-              <button class="btn btn-xs btn-quiet mt-1 px-0" type="button" id="loadModelsBtn">Load available models</button>
-            </div>
-            <div class="col-12">
-              <label class="form-label" for="search_api_key">Search provider API key</label>
-              <input class="form-control" id="search_api_key" name="search_api_key" type="password" autocomplete="off"
-                     placeholder="{{ 'Configured — leave blank to keep' if secret_sources.search != 'none' else 'API key for the selected provider' }}">
-              <div class="form-text">Source: {{ secret_sources.search }}. A provider-specific key in .env (FIRECRAWL_API_KEY, BRAVE_API_KEY, SERPAPI_API_KEY or TAVILY_API_KEY) is used when this is empty.</div>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-3 mt-3">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="clear_groq" name="clear_groq">
-              <label class="form-check-label small" for="clear_groq">Remove stored Groq key</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="clear_search" name="clear_search">
-              <label class="form-check-label small" for="clear_search">Remove stored search key</label>
-            </div>
-          </div>
-          <button class="btn btn-navy mt-3" type="submit">Save credentials</button>
-        </form>
+        <div class="table-wrap">
+          <table class="table-clean">
+            <thead>
+              <tr><th>Variable</th><th>Status</th><th>Source</th></tr>
+            </thead>
+            <tbody>
+              {% for group, rows in config_status|groupby('group') %}
+              <tr><td colspan="3" class="fact-label pt-3">{{ group }}</td></tr>
+              {% for item in rows %}
+              <tr>
+                <td class="mono small">{{ item.name }}</td>
+                <td>
+                  {% if item.present %}
+                  <span class="pill green">Present</span>
+                  {% elif item.required %}
+                  <span class="pill red">Missing</span>
+                  {% else %}
+                  <span class="pill outline">Optional</span>
+                  {% endif %}
+                </td>
+                <td class="small text-muted">{{ item.source }}</td>
+              </tr>
+              {% endfor %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="callout mt-3 mb-0">
+          <strong>How to configure:</strong> use cPanel environment variables where supported, or place the values in
+          <span class="mono">NIRMAL_SECRETS_FILE</span> outside <span class="mono">public_html</span> with permissions
+          <span class="mono">600</span>. Set <span class="mono">ADMIN_PASSWORD_HASH</span> to a Werkzeug hash, never a
+          plaintext dashboard password. Restart Passenger after changing the configuration.
+        </div>
       </div>
     </div>
 
@@ -95,12 +111,11 @@
               <input class="form-control" id="timezone" name="timezone" value="{{ settings.timezone }}" placeholder="Asia/Kolkata">
             </div>
             <div class="col-md-5">
-              <label class="form-label" for="search_provider">Search provider</label>
-              <select class="form-select" id="search_provider" name="search_provider">
-                {% for provider in providers %}
-                <option value="{{ provider }}" {{ 'selected' if settings.search_provider == provider }}>{{ provider|title }}</option>
-                {% endfor %}
-              </select>
+              <label class="form-label">Search provider</label>
+              <div class="form-control-plaintext small">
+                {{ integrations.search.detail }}
+                <span class="text-muted">· set by SEARCH_PROVIDER</span>
+              </div>
             </div>
             <div class="col-12">
               <div class="form-check form-switch mt-1">
@@ -159,103 +174,31 @@
     <div class="panel mb-3" id="email">
       <div class="panel-head">
         <div class="panel-title">Business email</div>
-        {% if account and account.last_test_status == 'ok' %}
-        <span class="status-badge ok ms-auto">Connected</span>
-        {% else %}
-        <span class="status-badge pending ms-auto">Awaiting setup</span>
-        {% endif %}
+        {{ integration_badge(integrations.email) }}
       </div>
       <div class="panel-body">
         <div class="callout mb-3">
-          Use the mailbox provider's supported method. Google Workspace, Microsoft 365, Zoho and most hosts require an app password for IMAP/SMTP. OAuth is not implemented in this MVP; do not paste a primary account password.
+          The mailbox is configured only on the server with <span class="mono">EMAIL_HOST</span>,
+          <span class="mono">EMAIL_PORT</span>, <span class="mono">EMAIL_USERNAME</span>,
+          <span class="mono">EMAIL_PASSWORD</span> and <span class="mono">EMAIL_USE_TLS</span>.
+          Optional overrides: <span class="mono">EMAIL_ADDRESS</span>, <span class="mono">EMAIL_DISPLAY_NAME</span>,
+          <span class="mono">EMAIL_IMAP_HOST</span>, <span class="mono">EMAIL_IMAP_PORT</span>,
+          <span class="mono">EMAIL_SMTP_HOST</span>, <span class="mono">EMAIL_SMTP_PORT</span>.
+          Use an app password where the provider requires one. The password is never stored in the database or shown here.
         </div>
-        <form method="post" action="{{ url_for('settings.save_email') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="row g-2">
-            <div class="col-md-5">
-              <label class="form-label" for="emailProvider">Provider</label>
-              <select class="form-select" id="emailProvider" name="provider">
-                {% for key, preset in presets.items() %}
-                <option value="{{ key }}" {{ 'selected' if account and account.provider == key }}>{{ preset.label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="col-md-4">
-              <label class="form-label" for="email_address">Email address</label>
-              <input class="form-control" id="email_address" name="email_address" type="email" value="{{ account.email_address if account else '' }}" required>
-            </div>
-            <div class="col-md-3">
-              <label class="form-label" for="display_name">Sender name</label>
-              <input class="form-control" id="display_name" name="display_name" value="{{ account.display_name if account else 'Nirmal Precision' }}">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" for="imapHost">Incoming server (IMAP)</label>
-              <input class="form-control" id="imapHost" name="imap_host" value="{{ account.imap_host if account else '' }}" placeholder="mail.privateemail.com">
-            </div>
-            <div class="col-md-2">
-              <label class="form-label" for="imapPort">Port</label>
-              <input class="form-control" id="imapPort" name="imap_port" type="number" value="{{ account.imap_port if account else 993 }}">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" for="smtpHost">Outgoing server (SMTP)</label>
-              <input class="form-control" id="smtpHost" name="smtp_host" value="{{ account.smtp_host if account else '' }}" placeholder="smtp.privateemail.com">
-            </div>
-            <div class="col-md-2">
-              <label class="form-label" for="smtpPort">Port</label>
-              <input class="form-control" id="smtpPort" name="smtp_port" type="number" value="{{ account.smtp_port if account else 465 }}">
-            </div>
-            <div class="col-md-5">
-              <label class="form-label" for="username">Username</label>
-              <input class="form-control" id="username" name="username" value="{{ account.username if account else '' }}" placeholder="Usually the full email address">
-            </div>
-            <div class="col-md-5">
-              <label class="form-label" for="emailPassword">Password / app password</label>
-              <div class="d-flex gap-1">
-                <input class="form-control" id="emailPassword" name="password" type="password" autocomplete="new-password"
-                       placeholder="{{ 'Stored — leave blank to keep' if account and account.password_encrypted else 'App password' }}">
-                <button class="btn btn-sm btn-outline-navy" type="button" id="toggleEmailPassword">Show</button>
-              </div>
-            </div>
-            <div class="col-md-2">
-              <label class="form-label" for="authMethod">Auth method</label>
-              <select class="form-select" id="authMethod" name="auth_method">
-                {% for value in ['app_password', 'mailbox_password', 'oauth_pending'] %}
-                <option value="{{ value }}" {{ 'selected' if account and account.auth_method == value }}>{{ value|replace('_', ' ')|title }}</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-3 mt-3">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="use_ssl" name="use_ssl" {{ 'checked' if not account or account.use_ssl }}>
-              <label class="form-check-label small" for="use_ssl">IMAP SSL/TLS</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="smtp_starttls" name="smtp_starttls" {{ 'checked' if not account or account.smtp_starttls }}>
-              <label class="form-check-label small" for="smtp_starttls">SMTP STARTTLS (port 587)</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="test_after_save" name="test_after_save" checked>
-              <label class="form-check-label small" for="test_after_save">Test connection after saving</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="clear_password" name="clear_password">
-              <label class="form-check-label small" for="clear_password">Remove stored password</label>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-2 mt-3">
-            <button class="btn btn-navy" type="submit">Save email account</button>
-            <button class="btn btn-outline-navy" type="button" data-test="email">Test connection</button>
-          </div>
-        </form>
-        <div class="alert alert-info small mt-3 mb-0 py-2 d-none" id="testResult-email"></div>
         {% if account %}
-        <div class="mailbox-note">
-          Last tested: {{ account.last_tested_at.strftime('%d %b %Y · %H:%M') if account.last_tested_at else 'never' }} UTC
-          · {{ account.last_test_status or 'unknown' }}
-          {% if account.last_test_message %}· {{ account.last_test_message }}{% endif %}
-        </div>
+        <dl class="kv" style="grid-template-columns: 150px 1fr">
+          <dt>Mailbox</dt><dd>{{ account.email_address }}</dd>
+          <dt>Servers</dt><dd class="mono small">IMAP {{ account.imap_host }}:{{ account.imap_port }} · SMTP {{ account.smtp_host }}:{{ account.smtp_port }}</dd>
+          <dt>Last test</dt><dd>{{ account.last_tested_at.strftime('%d %b %Y · %H:%M') if account.last_tested_at else 'never' }} UTC · {{ account.last_test_status or 'unknown' }}</dd>
+        </dl>
+        {% else %}
+        <p class="small text-muted mb-0">No mailbox configuration was found on the server.</p>
         {% endif %}
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button class="btn btn-outline-navy" type="button" data-test="email">Test connection</button>
+        </div>
+        <div class="alert alert-info small mt-3 mb-0 py-2 d-none" id="testResult-email"></div>
       </div>
     </div>
   </div>
@@ -264,43 +207,20 @@
     <div class="panel mb-3" id="telegram">
       <div class="panel-head">
         <div class="panel-title">Telegram assistant</div>
-        <span class="status-badge {{ 'ok' if integrations.telegram.configured else 'pending' }} ms-auto">{{ 'Connected' if integrations.telegram.configured else 'Awaiting setup' }}</span>
+        {{ integration_badge(integrations.telegram) }}
       </div>
       <div class="panel-body">
         <ol class="small text-soft ps-3 mb-3" style="line-height:1.7">
-          <li>Create a bot with <strong>@BotFather</strong> in Telegram and copy the bot token.</li>
-          <li>Save the token and your numeric Telegram user ID below.</li>
+          <li>Create a bot with <strong>@BotFather</strong> in Telegram.</li>
+          <li>Set <span class="mono">TELEGRAM_BOT_TOKEN</span> and your numeric Telegram user ID in
+            <span class="mono">TELEGRAM_ALLOWED_USER_IDS</span> on the server.</li>
           <li>Open the bot and press <strong>/start</strong> once. A bot cannot message a user who has not started it.</li>
         </ol>
-        <form method="post" action="{{ url_for('settings.save_secrets') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="mb-2">
-            <label class="form-label" for="telegram_bot_token">Bot token</label>
-            <input class="form-control" id="telegram_bot_token" name="telegram_bot_token" type="password" autocomplete="off"
-                   placeholder="{{ 'Configured — leave blank to keep' if secret_sources.telegram_token != 'none' else '123456:ABC…' }}">
-            <div class="form-text">Source: {{ secret_sources.telegram_token }}.</div>
-          </div>
-          <div class="mb-2">
-            <label class="form-label" for="telegram_allowed_user_ids">Authorised Telegram user IDs</label>
-            <input class="form-control" id="telegram_allowed_user_ids" name="telegram_allowed_user_ids"
-                   placeholder="{{ 'Configured — leave blank to keep' if secret_sources.telegram_users != 'none' else '123456789, 987654321' }}">
-            <div class="form-text">Comma-separated numeric IDs. Only these users may use the bot.</div>
-          </div>
-          <div class="d-flex flex-wrap gap-3 mb-2">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="clear_telegram" name="clear_telegram">
-              <label class="form-check-label small" for="clear_telegram">Remove bot token</label>
-            </div>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="clear_telegram_users" name="clear_telegram_users">
-              <label class="form-check-label small" for="clear_telegram_users">Remove allowed IDs</label>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-2">
-            <button class="btn btn-navy" type="submit">Save Telegram settings</button>
-            <button class="btn btn-outline-navy" type="button" data-test="telegram">Test bot</button>
-          </div>
-        </form>
+        <div class="callout mb-3">
+          Only numeric IDs in <span class="mono">TELEGRAM_ALLOWED_USER_IDS</span> may use the bot.
+          The token is never returned by the API or written to logs.
+        </div>
+        <button class="btn btn-outline-navy" type="button" data-test="telegram">Test bot</button>
         <div class="alert alert-info small mt-3 mb-0 py-2 d-none" id="testResult-telegram"></div>
         <div class="divider"></div>
         <div class="fact-label mb-1">Commands</div>
@@ -308,6 +228,7 @@
           <span class="mono">/find Germany stainless importers</span> · live search<br>
           <span class="mono">/leads</span> · new buyers · <span class="mono">/today</span> · today's summary<br>
           <span class="mono">/drafts</span> · <span class="mono">/draft 12</span> · <span class="mono">/rewrite 12</span><br>
+          <span class="mono">/edit 12 subject ...</span> · <span class="mono">/edit 12 body ...</span><br>
           <span class="mono">/followups</span> · due reminders · <span class="mono">/rfq</span> · RFQ stage<br>
           Draft sending is two-stage: Approve, then Confirm send.
         </div>
@@ -317,31 +238,13 @@
     <div class="panel mb-3" id="security">
       <div class="panel-head"><div class="panel-title">Security</div></div>
       <div class="panel-body">
-        <form method="post" action="{{ url_for('settings.change_password') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <div class="mb-2">
-            <label class="form-label" for="current_password">Current password</label>
-            <input class="form-control" id="current_password" name="current_password" type="password" autocomplete="current-password" required>
-          </div>
-          <div class="mb-2">
-            <label class="form-label" for="new_password">New password</label>
-            <input class="form-control" id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="10" required>
-          </div>
-          <div class="mb-2">
-            <label class="form-label" for="confirm_password">Confirm new password</label>
-            <input class="form-control" id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="10" required>
-          </div>
-          <button class="btn btn-navy" type="submit">Change password</button>
-        </form>
-        {% if config.ADMIN_PASSWORD %}
-        <div class="callout warn mt-3">ADMIN_PASSWORD is set in the environment and overrides the stored password hash. Remove it from .env to use a changed password.</div>
-        {% endif %}
-        <div class="divider"></div>
         <ul class="small text-muted ps-3 mb-0" style="line-height:1.8">
-          <li>All forms are CSRF protected; sessions are HttpOnly and SameSite=Lax.</li>
-          <li>API keys and the mailbox password are encrypted at rest and never sent to browser JavaScript.</li>
-          <li>Search and email actions are rate limited.</li>
-          <li>Only authorised Telegram user IDs can operate the bot.</li>
+          <li>Administrator login is configured server-side with <span class="mono">ADMIN_PASSWORD_HASH</span> (preferred) or <span class="mono">ADMIN_PASSWORD</span>. There is no default password and no password field in this dashboard.</li>
+          <li>Sessions are HttpOnly and SameSite=Lax, expire after 12 hours, and are cleared on login and logout.</li>
+          <li>CSRF protection, login throttling and rate limits apply to sensitive operations.</li>
+          <li>Website research accepts public HTTP/HTTPS destinations only; private IPs, localhost, cloud metadata endpoints and unsafe redirects are blocked.</li>
+          <li>No credential is sent to browser JavaScript, stored in browser storage, or written to application logs.</li>
+          <li>Email sending always requires an explicit review and confirmation.</li>
         </ul>
       </div>
     </div>
@@ -349,9 +252,10 @@
     <div class="panel" id="system">
       <div class="panel-head"><div class="panel-title">System status</div></div>
       <div class="panel-body">
-        <dl class="kv" style="grid-template-columns: 110px 1fr">
+        <dl class="kv" style="grid-template-columns: 130px 1fr">
           <dt>Scheduler</dt><dd>{{ 'Running' if scheduler.running else 'Not running' }}</dd>
-          <dt>Database</dt><dd class="mono small">{{ config.SQLALCHEMY_DATABASE_URI.split('///')[-1] }}</dd>
+          <dt>Database</dt><dd>Connected · path hidden</dd>
+          <dt>Private config</dt><dd>{{ 'Loaded from server file' if config.PRIVATE_CONFIG_LOADED else 'No private file found; using server environment or local .env' }}</dd>
           <dt>Search</dt><dd>{{ integrations.search.detail }}</dd>
           <dt>Groq</dt><dd>{{ integrations.groq.detail }}</dd>
         </dl>
@@ -378,18 +282,16 @@
         {% if errors %}
         <ul class="small text-muted ps-3 mb-0">
           {% for error in errors %}
-          <li class="mb-1">{{ error.url|truncate(46) }} — {{ error.error|truncate(70) }}</li>
+          <li>{{ error.error|truncate(100) }} <span class="text-soft">· {{ error.fetched_at.strftime('%d %b %H:%M') }}</span></li>
           {% endfor %}
         </ul>
         {% else %}
-        <p class="small text-muted mb-0">No errors recorded.</p>
+        <p class="small text-muted mb-0">No source errors recorded.</p>
         {% endif %}
       </div>
     </div>
   </div>
 </div>
-
-<script type="application/json" id="providerPresets">{{ presets|tojson }}</script>
 {% endblock %}
 
 {% block scripts %}

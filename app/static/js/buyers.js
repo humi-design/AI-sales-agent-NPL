@@ -6,6 +6,13 @@
   const form = document.getElementById("searchForm");
   const input = document.getElementById("searchQuery");
   const button = document.getElementById("searchButton");
+  const filterButton = document.getElementById("filterSearchButton");
+  const clearFiltersButton = document.getElementById("clearFiltersButton");
+  const filterCountry = document.getElementById("filterCountry");
+  const filterCategory = document.getElementById("filterCategory");
+  const filterProduct = document.getElementById("filterProduct");
+  const filterKeywords = document.getElementById("filterKeywords");
+  const filterCount = document.getElementById("filterCount");
   const progress = document.getElementById("jobPanel");
   const resultsList = document.getElementById("resultsList");
   const statusText = document.getElementById("jobStatusText");
@@ -71,6 +78,12 @@
       detailRows.push('<div class="fact-label mt-2">Missing information</div><ul class="reason-list">' +
         missing.map(function (r) { return "<li>" + esc(r) + "</li>"; }).join("") + "</ul>");
     }
+    if (analysis.potential_purchasing_requirements) {
+      detailRows.push('<div class="fact-label mt-2">Potential purchasing requirements</div><div class="small text-soft">' + esc(analysis.potential_purchasing_requirements) + "</div>");
+    }
+    if (analysis.product_compatibility) {
+      detailRows.push('<div class="fact-label mt-2">Product compatibility</div><div class="small text-soft">' + esc(analysis.product_compatibility) + "</div>");
+    }
     if (analysis.recommended_action) {
       detailRows.push('<div class="callout mt-2 py-2 px-3"><strong>Next step:</strong> ' + esc(analysis.recommended_action) + "</div>");
     }
@@ -103,6 +116,7 @@
       ? '<span class="spinner"></span> ' + (job.status === "queued" ? "Queued…" : "Searching public sources, reading company websites and scoring relevance…")
       : (job.status === "completed" ? "Search completed" : "Search failed");
     counters.innerHTML =
+      (job.max_companies ? '<span class="pill outline">Target ' + job.max_companies + " companies</span>" : "") +
       '<span class="pill outline">' + job.results_found + " raw results</span>" +
       '<span class="pill outline">' + job.companies_found + " companies researched</span>" +
       '<span class="pill green">' + job.new_companies + " new qualified</span>" +
@@ -164,32 +178,72 @@
     poll();
   }
 
-  if (form) {
-    form.addEventListener("submit", async function (event) {
-      event.preventDefault();
-      const query = (input.value || "").trim();
-      if (query.length < 3) {
-        NIRMAL.toast("Enter a more specific buyer search request.", "error");
-        return;
-      }
-      NIRMAL.setBusy(button, true, "Starting…");
-      try {
-        const data = await NIRMAL.api("/api/buyers/search", { body: { query: query } });
-        NIRMAL.toast("Live search started. This can take a minute.", "ok");
-        startJob(data.job_id);
-      } catch (err) {
-        NIRMAL.toast(err.message, "error");
-        jobError.classList.remove("d-none");
-        jobError.innerHTML = '<div class="alert alert-danger mb-0">' + esc(err.message) + "</div>";
-      } finally {
-        NIRMAL.setBusy(button, false);
-      }
+  function filterValues() {
+    return {
+      country: filterCountry ? filterCountry.value : "",
+      buyer_category: filterCategory ? filterCategory.value : "",
+      product_category: filterProduct ? filterProduct.value : "",
+      keywords: filterKeywords ? filterKeywords.value.trim() : "",
+      company_count: filterCount ? Number(filterCount.value || 10) : 10
+    };
+  }
+
+  function clearFilters() {
+    [filterCountry, filterCategory, filterProduct, filterKeywords].forEach(function (el) {
+      if (el) { el.value = ""; }
     });
+    if (filterCount) { filterCount.value = 10; }
+  }
+
+  async function runSearch() {
+    const query = (input.value || "").trim();
+    const filters = filterValues();
+    const hasFilters = Boolean(filters.country || filters.buyer_category || filters.product_category || filters.keywords);
+    if (query.length < 3 && !hasFilters) {
+      NIRMAL.toast("Enter a search request or choose at least one filter.", "error");
+      return;
+    }
+    const buttons = [button, filterButton].filter(Boolean);
+    buttons.forEach(function (el) { NIRMAL.setBusy(el, true, "Starting…"); });
+    try {
+      const data = await NIRMAL.api("/api/buyers/search", {
+        body: {
+          query: query,
+          country: filters.country,
+          buyer_category: filters.buyer_category,
+          product_category: filters.product_category,
+          keywords: filters.keywords,
+          company_count: filters.company_count
+        }
+      });
+      NIRMAL.toast("Live search started. This can take a minute.", "ok");
+      startJob(data.job_id);
+    } catch (err) {
+      NIRMAL.toast(err.message, "error");
+      jobError.classList.remove("d-none");
+      jobError.innerHTML = '<div class="alert alert-danger mb-0">' + esc(err.message) + "</div>";
+    } finally {
+      buttons.forEach(function (el) { NIRMAL.setBusy(el, false); });
+    }
+  }
+
+  if (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      runSearch();
+    });
+  }
+  if (filterButton) {
+    filterButton.addEventListener("click", runSearch);
+  }
+  if (clearFiltersButton) {
+    clearFiltersButton.addEventListener("click", clearFilters);
   }
 
   document.querySelectorAll(".example-chip").forEach(function (chip) {
     chip.addEventListener("click", function () {
       if (!input) { return; }
+      clearFilters();
       input.value = chip.dataset.query || chip.textContent;
       input.focus();
     });

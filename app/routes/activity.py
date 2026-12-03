@@ -15,7 +15,7 @@ def index():
     query = Activity.query.options(joinedload(Activity.company)).order_by(Activity.created_at.desc())
     if kind:
         query = query.filter(Activity.kind == kind)
-    items, pagination = paginate(query, page, 30)
+    items, pager = paginate(query, page, 30)
     kinds = [row[0] for row in Activity.query.with_entities(Activity.kind).distinct().all() if row[0]]
     jobs = SearchJob.query.order_by(SearchJob.created_at.desc()).limit(10).all()
     failed_sources = (
@@ -23,6 +23,6 @@ def index():
         .order_by(SourceRecord.fetched_at.desc()).limit(10).all()
     )
     return render_template(
-        "activity.html", activities=items, pagination=pagination, kinds=sorted(kinds),
+        "activity.html", activities=items, pager=pager, kinds=sorted(kinds),
         jobs=jobs, failed_sources=failed_sources, selected_kind=kind,
     )

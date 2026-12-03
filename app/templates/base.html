@@ -26,7 +26,8 @@
     <nav>
       <div class="nav-section">Workspace</div>
       <a class="nav-item {{ 'active' if ep == 'dashboard.index' }}" href="{{ url_for('dashboard.index') }}">
-        {{ icon('grid') }} Dashboard
+        {{ icon('grid') }} Home
+        {% if nav_counts.followups %}<span class="count warn">{{ nav_counts.followups }}</span>{% endif %}
       </a>
       <a class="nav-item {{ 'active' if ep.startswith('buyers.') }}" href="{{ url_for('buyers.index') }}">
         {{ icon('search') }} Find Buyers
@@ -41,10 +42,6 @@
       </a>
       <a class="nav-item {{ 'active' if ep.startswith('pipeline.') }}" href="{{ url_for('pipeline.index') }}">
         {{ icon('funnel') }} Sales Pipeline
-      </a>
-      <a class="nav-item {{ 'active' if ep.startswith('activity.') }}" href="{{ url_for('activity.index') }}">
-        {{ icon('activity') }} Activity
-        {% if nav_counts.followups %}<span class="count warn">{{ nav_counts.followups }}</span>{% endif %}
       </a>
 
       <div class="nav-section">Account</div>
@@ -77,7 +74,7 @@
     <header class="topbar">
       <button class="hamburger" id="sidebarToggle" type="button" aria-label="Open navigation">{{ icon('menu') }}</button>
       <div class="min-w-0">
-        <div class="page-title">{% block page_title %}Dashboard{% endblock %}</div>
+        <div class="page-title">{% block page_title %}Home{% endblock %}</div>
         <div class="page-sub">{% block page_sub %}{% endblock %}</div>
       </div>
       <div class="topbar-actions">

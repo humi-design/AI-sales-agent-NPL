@@ -44,6 +44,8 @@ def fake_analysis(research, params):
         "buyer_category": "Fastener distributor",
         "products_sold": "DIN 933 screws, A2 stainless steel fasteners",
         "fastener_relevance": "Public catalogue lists DIN and A2 fasteners.",
+        "potential_purchasing_requirements": "Potential sourcing of DIN 933 screws and A2 fasteners; not confirmed.",
+        "product_compatibility": "Possible overlap with Nirmal's DIN and A2 stainless steel ranges.",
         "description": "Industrial fastener distributor.",
         "scores": {
             "product_relevance": 30, "buyer_relevance": 25, "geographic_fit": 15,
@@ -60,7 +62,7 @@ def fake_analysis(research, params):
     }
 
 
-def _job(app, query="Find fastener distributors in Germany"):
+def _job(app, query="Find fastener distributors in Germany", max_companies=15):
     with app.app_context():
         job = SearchJob(
             kind="manual",
@@ -71,6 +73,7 @@ def _job(app, query="Find fastener distributors in Germany"):
                 "search_queries": ["fastener distributor Germany"],
             },
             provider="fake",
+            max_companies=max_companies,
             status="queued",
         )
         db.session.add(job)
@@ -96,6 +99,8 @@ def test_pipeline_saves_company_and_lead(app, monkeypatch):
         assert company.lead_score == 95
         assert company.email == "sales@acme-fasteners.de"
         assert company.qualification == "High"
+        assert "DIN 933" in company.purchasing_requirements
+        assert "Nirmal" in company.product_compatibility
         lead = Lead.query.filter_by(company_id=company.id).first()
         assert lead is not None and lead.status == "new"
         activity = Activity.query.filter_by(company_id=company.id, kind="discovered").first()
@@ -190,3 +195,27 @@ def test_directory_results_are_followed(app, monkeypatch):
         job = db.session.get(SearchJob, job_id)
         assert job.status == "completed"
         assert Company.query.filter_by(normalized_domain="acme-fasteners.de").first() is not None
+
+
+class MultiProvider:
+    def search(self, query, limit=6, country=None):
+        return [
+            {"title": f"Fastener Buyer {index}", "url": f"https://buyer-{index}.de",
+             "snippet": "Industrial fastener distributor in Germany."}
+            for index in range(3)
+        ]
+
+
+def test_pipeline_respects_requested_company_limit(app, monkeypatch):
+    monkeypatch.setattr(discovery, "get_provider", lambda: MultiProvider())
+    monkeypatch.setattr(discovery, "research_company", fake_research)
+    monkeypatch.setattr(discovery.analysis_service, "analyze_company", fake_analysis)
+    job_id = _job(app, max_companies=1)
+
+    discovery._run_pipeline(app, job_id)
+
+    with app.app_context():
+        job = db.session.get(SearchJob, job_id)
+        assert job.status == "completed"
+        assert job.new_companies == 1
+        assert Company.query.count() == 1

@@ -4,6 +4,7 @@ from datetime import datetime
 from flask import jsonify, request
 
 from ..models import LEAD_STATUS_MAP, Company, EmailDraft, Lead
+from ..services.url_guard import safe_http_url
 from ..utils import safe_json_loads, utcnow
 
 
@@ -64,10 +65,14 @@ def serialize_company(company: Company) -> dict:
     return {
         "id": company.id,
         "name": company.name,
-        "website": company.website,
+        "website": safe_http_url(company.website or ""),
         "country": company.country,
         "city": company.city,
         "category": company.category,
+        "products": company.products,
+        "fastener_relevance": company.fastener_relevance,
+        "purchasing_requirements": company.purchasing_requirements,
+        "product_compatibility": company.product_compatibility,
         "lead_score": company.lead_score or 0,
         "qualification": company.qualification,
         "status": lead.status if lead else company.status,
@@ -83,7 +88,7 @@ def serialize_result(result) -> dict:
     return {
         "id": result.id,
         "title": result.title,
-        "url": result.url,
+        "url": safe_http_url(result.url or ""),
         "domain": result.domain,
         "outcome": result.outcome,
         "company_id": result.company_id,
@@ -98,6 +103,8 @@ def serialize_result(result) -> dict:
             "city": analysis.get("city"),
             "products_sold": analysis.get("products_sold"),
             "fastener_relevance": analysis.get("fastener_relevance"),
+            "potential_purchasing_requirements": analysis.get("potential_purchasing_requirements"),
+            "product_compatibility": analysis.get("product_compatibility"),
             "score_reasons": analysis.get("score_reasons") or [],
             "missing_information": analysis.get("missing_information") or [],
             "recommended_action": analysis.get("recommended_action"),
@@ -118,6 +125,7 @@ def serialize_job(job) -> dict:
         "results_found": job.results_found,
         "companies_found": job.companies_found,
         "new_companies": job.new_companies,
+        "max_companies": job.max_companies,
         "interpreted": job.interpreted or {},
         "created_at": job.created_at.isoformat() if job.created_at else None,
         "finished_at": job.finished_at.isoformat() if job.finished_at else None,

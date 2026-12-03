@@ -1,5 +1,4 @@
 import imaplib
-import os
 import re
 import smtplib
 import ssl
@@ -17,48 +16,9 @@ from ..models import (
     Activity, Company, Contact, EmailAccount, EmailDraft, EmailMessage, FollowUp, Lead,
 )
 from ..utils import clean_text, normalize_domain, utcnow
-from .crypto import decrypt_value, encrypt_value
+from .settings_service import email_config, get_email_password
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
-
-PROVIDER_PRESETS = {
-    "namecheap": {
-        "label": "Namecheap Private Email",
-        "imap_host": "mail.privateemail.com", "imap_port": 993,
-        "smtp_host": "smtp.privateemail.com", "smtp_port": 465,
-        "auth_method": "app_password",
-    },
-    "cpanel": {
-        "label": "cPanel / hosting mailbox",
-        "imap_host": "mail.yourdomain.com", "imap_port": 993,
-        "smtp_host": "mail.yourdomain.com", "smtp_port": 465,
-        "auth_method": "mailbox_password",
-    },
-    "google": {
-        "label": "Google Workspace / Gmail",
-        "imap_host": "imap.gmail.com", "imap_port": 993,
-        "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-        "auth_method": "app_password",
-    },
-    "microsoft365": {
-        "label": "Microsoft 365 / Outlook",
-        "imap_host": "outlook.office365.com", "imap_port": 993,
-        "smtp_host": "smtp.office365.com", "smtp_port": 587,
-        "auth_method": "app_password",
-    },
-    "zoho": {
-        "label": "Zoho Mail",
-        "imap_host": "imap.zoho.com", "imap_port": 993,
-        "smtp_host": "smtp.zoho.com", "smtp_port": 465,
-        "auth_method": "app_password",
-    },
-    "custom": {
-        "label": "Other IMAP/SMTP provider",
-        "imap_host": "", "imap_port": 993,
-        "smtp_host": "", "smtp_port": 587,
-        "auth_method": "mailbox_password",
-    },
-}
 
 SENT_FOLDER_NAMES = [
     "Sent", "Sent Items", "Sent Messages", "INBOX.Sent", "Gesendet", "Envoyés", "Posta inviata",
@@ -66,75 +26,77 @@ SENT_FOLDER_NAMES = [
 DRAFT_FOLDER_NAMES = ["Drafts", "Draft", "Entwürfe", "Brouillons", "Bozze", "INBOX.Drafts"]
 
 
+def sync_email_account() -> EmailAccount | None:
+    """Mirror the non-secret mailbox settings from the server configuration."""
+    data = email_config()
+    if not data:
+        for stale in EmailAccount.query.filter_by(is_active=True).all():
+            stale.is_active = False
+            stale.last_test_status = "failed"
+            stale.last_test_message = "Server mailbox configuration is incomplete."
+        db.session.commit()
+        return None
+    account = EmailAccount.query.filter_by(email_address=data["email_address"]).first()
+    if account is None:
+        account = EmailAccount.query.first()
+    if account is None:
+        account = EmailAccount(email_address=data["email_address"])
+        db.session.add(account)
+    changed = any(
+        getattr(account, field) != value
+        for field, value in {
+            "email_address": data["email_address"],
+            "display_name": data["display_name"],
+            "imap_host": data["imap_host"],
+            "imap_port": data["imap_port"],
+            "smtp_host": data["smtp_host"],
+            "smtp_port": data["smtp_port"],
+            "username": data["username"],
+            "use_ssl": data["use_ssl"],
+            "smtp_starttls": data["smtp_starttls"],
+        }.items()
+    )
+    if changed:
+        account.is_active = False
+        account.last_test_status = None
+        account.last_test_message = None
+    account.email_address = data["email_address"]
+    account.provider = data["provider"]
+    account.display_name = data["display_name"]
+    account.imap_host = data["imap_host"]
+    account.imap_port = data["imap_port"]
+    account.smtp_host = data["smtp_host"]
+    account.smtp_port = data["smtp_port"]
+    account.username = data["username"]
+    account.use_ssl = data["use_ssl"]
+    account.smtp_starttls = data["smtp_starttls"]
+    account.auth_method = "server_config"
+    db.session.commit()
+    return account
+
+
 def get_active_account() -> EmailAccount | None:
     return EmailAccount.query.filter_by(is_active=True).first()
 
 
-def seed_from_env():
-    """Create the first mailbox from EMAIL_* variables. The password is encrypted."""
-    address = (os.getenv("EMAIL_ADDRESS") or "").strip()
-    password = os.getenv("EMAIL_PASSWORD") or ""
-    imap_host = (os.getenv("EMAIL_IMAP_HOST") or "").strip()
-    smtp_host = (os.getenv("EMAIL_SMTP_HOST") or "").strip()
-    if not (address and password and imap_host and smtp_host):
-        return None
-    if EmailAccount.query.first():
-        return None
-    return upsert_account({
-        "provider": os.getenv("EMAIL_PROVIDER", "custom"),
-        "email_address": address,
-        "display_name": os.getenv("EMAIL_DISPLAY_NAME", "Nirmal Precision"),
-        "imap_host": imap_host,
-        "imap_port": os.getenv("EMAIL_IMAP_PORT", "993"),
-        "smtp_host": smtp_host,
-        "smtp_port": os.getenv("EMAIL_SMTP_PORT", "587"),
-        "username": os.getenv("EMAIL_USERNAME", address),
-        "auth_method": os.getenv("EMAIL_AUTH_METHOD", "app_password"),
-        "use_ssl": True,
-        "smtp_starttls": True,
-    }, password)[0]
-
-
-def account_password(account: EmailAccount) -> str:
-    return decrypt_value(account.password_encrypted or "")
+def account_password(account: EmailAccount | None = None) -> str:
+    return get_email_password()
 
 
 def _sanitize(text: str) -> str:
     return re.sub(r"(password|passwd|pwd)\s*[=:]\s*\S+", r"\1=***", str(text), flags=re.I)[:300]
 
 
-def upsert_account(data: dict, password: str | None = None):
-    email_address = (data.get("email_address") or "").strip().lower()
-    if not EMAIL_RE.match(email_address):
-        return None, "Enter a valid email address."
-    try:
-        imap_port = int(data.get("imap_port") or 993)
-        smtp_port = int(data.get("smtp_port") or 587)
-    except (TypeError, ValueError):
-        return None, "Mail server ports must be numbers."
-    if not (1 <= imap_port <= 65535 and 1 <= smtp_port <= 65535):
-        return None, "Mail server ports must be between 1 and 65535."
-    account = EmailAccount.query.filter_by(email_address=email_address).first()
-    if not account:
-        account = EmailAccount(email_address=email_address)
-        db.session.add(account)
-    account.provider = (data.get("provider") or "custom")[:60]
-    account.display_name = clean_text(data.get("display_name") or "Nirmal Precision", 120)
-    account.imap_host = (data.get("imap_host") or "").strip()[:255]
-    account.imap_port = imap_port
-    account.smtp_host = (data.get("smtp_host") or "").strip()[:255]
-    account.smtp_port = smtp_port
-    account.username = (data.get("username") or email_address).strip()[:255]
-    account.use_ssl = bool(data.get("use_ssl", True))
-    account.smtp_starttls = bool(data.get("smtp_starttls", True))
-    account.auth_method = (data.get("auth_method") or "app_password")[:40]
-    if password:
-        account.password_encrypted = encrypt_value(password)
-    account.is_active = False
-    if not account.imap_host or not account.smtp_host:
-        return account, "Incoming and outgoing mail servers are required."
-    db.session.commit()
-    return account, "Email account saved. Run the connection test to enable sending."
+def _safe_email_error(exc: Exception) -> str:
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return "Mailbox authentication failed. Check EMAIL_USERNAME and EMAIL_PASSWORD on the server."
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "The recipient was rejected by the mail server."
+    if isinstance(exc, (smtplib.SMTPConnectError, smtplib.SMTPServerDisconnected)):
+        return "Could not connect to the mail server. Check EMAIL_HOST and EMAIL_PORT."
+    if isinstance(exc, imaplib.IMAP4.error):
+        return "IMAP login failed. Check the server-side mailbox configuration."
+    return "Mailbox operation failed. Check the server-side email configuration."
 
 
 def _imap_connect(account: EmailAccount, password: str, timeout: int = 20):
@@ -165,8 +127,8 @@ def test_account(account: EmailAccount) -> dict:
     if not password:
         return {
             "ok": False,
-            "imap": {"ok": False, "message": "No password stored."},
-            "smtp": {"ok": False, "message": "No password stored."},
+            "imap": {"ok": False, "message": "EMAIL_PASSWORD is not configured on the server."},
+            "smtp": {"ok": False, "message": "EMAIL_PASSWORD is not configured on the server."},
         }
     result = {"imap": {"ok": False, "message": ""}, "smtp": {"ok": False, "message": ""}}
     try:
@@ -181,12 +143,11 @@ def test_account(account: EmailAccount) -> dict:
             except Exception:
                 pass
     except imaplib.IMAP4.error as exc:
-        result["imap"] = {
-            "ok": False,
-            "message": f"IMAP login failed: {_sanitize(exc)}. Check host, port, SSL and app password.",
-        }
+        current_app.logger.warning("IMAP test failed: %s", _sanitize(exc))
+        result["imap"] = {"ok": False, "message": _safe_email_error(exc)}
     except Exception as exc:
-        result["imap"] = {"ok": False, "message": f"IMAP connection failed: {_sanitize(exc)}"}
+        current_app.logger.warning("IMAP test failed: %s", _sanitize(exc))
+        result["imap"] = {"ok": False, "message": _safe_email_error(exc)}
 
     try:
         client = _smtp_connect(account, password)
@@ -202,12 +163,11 @@ def test_account(account: EmailAccount) -> dict:
             except Exception:
                 pass
     except smtplib.SMTPAuthenticationError as exc:
-        result["smtp"] = {
-            "ok": False,
-            "message": f"SMTP authentication failed: {_sanitize(exc)}. Use an app password where required.",
-        }
+        current_app.logger.warning("SMTP test failed: %s", _sanitize(exc))
+        result["smtp"] = {"ok": False, "message": _safe_email_error(exc)}
     except Exception as exc:
-        result["smtp"] = {"ok": False, "message": f"SMTP connection failed: {_sanitize(exc)}"}
+        current_app.logger.warning("SMTP test failed: %s", _sanitize(exc))
+        result["smtp"] = {"ok": False, "message": _safe_email_error(exc)}
 
     result["ok"] = result["imap"]["ok"] and result["smtp"]["ok"]
     account.last_tested_at = utcnow()
@@ -240,10 +200,10 @@ def send_draft(draft: EmailDraft, confirmed: bool = False) -> dict:
         raise PermissionError("Sending requires explicit confirmation.")
     account = get_active_account()
     if not account:
-        return {"ok": False, "message": "No active business email account. Configure and test it in Settings."}
+        return {"ok": False, "message": "Business email is not connected. Configure and test it on the server first."}
     password = account_password(account)
     if not password:
-        return {"ok": False, "message": "The stored email password could not be read. Re-enter it in Settings."}
+        return {"ok": False, "message": "EMAIL_PASSWORD is not configured on the server."}
     if not draft.to_email or not draft.subject or not draft.body:
         return {"ok": False, "message": "Recipient, subject and body are all required before sending."}
     try:
@@ -261,7 +221,7 @@ def send_draft(draft: EmailDraft, confirmed: bool = False) -> dict:
                 pass
     except Exception as exc:
         current_app.logger.warning("Email send failed: %s", _sanitize(exc))
-        return {"ok": False, "message": f"Sending failed: {_sanitize(exc)}"}
+        return {"ok": False, "message": _safe_email_error(exc)}
 
     draft.status = "sent"
     draft.sent_at = utcnow()
@@ -331,10 +291,10 @@ def _find_folder(client, candidates: list[str]) -> str | None:
 def save_draft_to_mailbox(draft: EmailDraft) -> dict:
     account = get_active_account()
     if not account:
-        return {"ok": False, "message": "No active business email account configured."}
+        return {"ok": False, "message": "Business email is not connected on the server."}
     password = account_password(account)
     if not password:
-        return {"ok": False, "message": "Stored email password unavailable."}
+        return {"ok": False, "message": "EMAIL_PASSWORD is not configured on the server."}
     try:
         message = build_message(account, draft.to_email or "", draft.subject or "(no subject)", draft.body or "")
         client = _imap_connect(account, password)
@@ -353,7 +313,8 @@ def save_draft_to_mailbox(draft: EmailDraft) -> dict:
             except Exception:
                 pass
     except Exception as exc:
-        return {"ok": False, "message": f"Could not save to mailbox: {_sanitize(exc)}. Draft remains local."}
+        current_app.logger.warning("Mailbox draft save failed: %s", _sanitize(exc))
+        return {"ok": False, "message": "Could not save to the mailbox. The draft remains local."}
     draft.mailbox_saved = True
     draft.mailbox_note = "Saved to the mailbox Drafts folder."
     db.session.commit()
@@ -399,10 +360,10 @@ def _message_body(message) -> str:
 def fetch_replies(days: int = 14) -> dict:
     account = get_active_account()
     if not account:
-        return {"ok": False, "message": "No active business email account configured.", "new": 0}
+        return {"ok": False, "message": "Business email is not connected on the server.", "new": 0}
     password = account_password(account)
     if not password:
-        return {"ok": False, "message": "Stored email password unavailable.", "new": 0}
+        return {"ok": False, "message": "EMAIL_PASSWORD is not configured on the server.", "new": 0}
     since = (datetime.utcnow() - timedelta(days=days)).strftime("%d-%b-%Y")
     created = 0
     scanned = 0
@@ -450,6 +411,22 @@ def fetch_replies(days: int = 14) -> dict:
                     received_at=utcnow(),
                 )
                 db.session.add(record)
+                try:
+                    from .email_generation import classify_reply
+                    from .groq_client import is_configured as groq_configured
+
+                    if groq_configured():
+                        classified = classify_reply(subject, body[:5000])
+                        record.classification = classified["category"][:40]
+                        summary = classified.get("summary") or ""
+                        action = classified.get("suggested_action") or ""
+                        record.classification_summary = (
+                            f"{summary} Next: {action}" if action else summary
+                        )[:1000]
+                except Exception as exc:
+                    current_app.logger.warning(
+                        "Reply classification failed: %s", type(exc).__name__
+                    )
                 if company:
                     lead = Lead.query.filter_by(company_id=company.id).first()
                     if lead:
@@ -473,6 +450,12 @@ def fetch_replies(days: int = 14) -> dict:
                     ))
                 db.session.commit()
                 created += 1
+                try:
+                    from .telegram_bot import notify_reply
+
+                    notify_reply(record)
+                except Exception:
+                    current_app.logger.warning("Telegram reply notification failed")
         finally:
             try:
                 client.logout()
@@ -481,7 +464,7 @@ def fetch_replies(days: int = 14) -> dict:
     except Exception as exc:
         db.session.rollback()
         current_app.logger.warning("IMAP reply sync failed: %s", _sanitize(exc))
-        return {"ok": False, "message": f"Reply sync failed: {_sanitize(exc)}", "new": created}
+        return {"ok": False, "message": _safe_email_error(exc), "new": created}
     return {
         "ok": True,
         "message": f"Scanned {scanned} message(s); imported {created} new repl{'y' if created == 1 else 'ies'}.",

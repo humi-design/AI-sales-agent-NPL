@@ -129,6 +129,16 @@
           <p class="small text-muted mb-0">Save the draft first. Sending becomes available on the saved draft after a mailbox connection test.</p>
           {% elif draft.status == 'sent' %}
           <div class="callout">This email was sent through {{ account.email_address if account else 'the connected mailbox' }}. Message ID: <span class="mono">{{ draft.provider_message_id or '—' }}</span></div>
+          <div class="divider"></div>
+          {% if ai_ready %}
+          <form method="post" action="{{ url_for('emails.followup_draft', draft_id=draft.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-navy w-100" type="submit">{{ icon('sparkles', 'me-1') }} Draft a follow-up with Groq</button>
+          </form>
+          <div class="form-text mt-2">Creates a separate draft. Nothing is sent without review and confirmation.</div>
+          {% else %}
+          <p class="small text-muted mb-0">Configure Groq to draft a follow-up from this sent email.</p>
+          {% endif %}
           {% elif not account or account.last_test_status != 'ok' %}
           <div class="callout warn mb-2">No active business mailbox. Sending is disabled until a connection test passes.</div>
           <a class="btn btn-sm btn-outline-navy w-100" href="{{ url_for('settings.index') }}#email">Configure email</a>

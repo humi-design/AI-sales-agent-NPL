@@ -46,12 +46,12 @@ def index():
     else:
         query = query.order_by(Company.lead_score.desc(), Company.discovered_at.desc())
 
-    items, pagination = paginate(query, page, 20)
+    items, pager = paginate(query, page, 20)
     countries = [row[0] for row in db.session.query(Company.country).distinct().all() if row[0]]
     return render_template(
         "companies.html",
         companies=items,
-        pagination=pagination,
+        pager=pager,
         countries=sorted(countries),
         statuses=list(LEAD_STATUS_MAP.items()),
         filters={"q": q, "country": country, "status": status, "min_score": min_score, "sort": sort},

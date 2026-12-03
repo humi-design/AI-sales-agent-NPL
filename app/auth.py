@@ -1,45 +1,30 @@
 import hmac
-import secrets
 
 from flask import Blueprint, current_app, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import check_password_hash
 
-from .extensions import db, limiter
-from .models import UserSettings
-from .services.settings_service import get_settings
+from .extensions import limiter
 
 bp = Blueprint("auth", __name__)
 
 PUBLIC_ENDPOINTS = {"auth.login", "auth.health", "static"}
 
 
-def _bootstrap_password():
-    settings = get_settings()
-    if settings.admin_password_hash:
-        return
-    generated = secrets.token_urlsafe(12)
-    settings.admin_password_hash = generate_password_hash(generated)
-    db.session.commit()
-    current_app.logger.warning(
-        "No ADMIN_PASSWORD set and no stored password found. Generated dashboard password: %s "
-        "(store it safely; it is not shown again)", generated
-    )
-    print(f"\n=== Nirmal AI Sales Assistant initial login ===\nusername: {current_app.config['ADMIN_USERNAME']}\npassword: {generated}\n================================================\n", flush=True)
-
-
 def verify_login(username: str, password: str) -> bool:
     expected_user = current_app.config.get("ADMIN_USERNAME", "admin")
     if not hmac.compare_digest((username or "").strip(), expected_user):
         return False
+    password_hash = current_app.config.get("ADMIN_PASSWORD_HASH") or ""
+    if password_hash:
+        try:
+            return check_password_hash(password_hash, password or "")
+        except (ValueError, TypeError):
+            current_app.logger.error("ADMIN_PASSWORD_HASH is not a valid Werkzeug password hash")
+            return False
     env_password = current_app.config.get("ADMIN_PASSWORD") or ""
     if env_password:
         return hmac.compare_digest(password or "", env_password)
-    settings = get_settings()
-    if settings.admin_password_hash:
-        return check_password_hash(settings.admin_password_hash, password or "")
-    _bootstrap_password()
-    settings = get_settings()
-    return check_password_hash(settings.admin_password_hash, password or "")
+    return False
 
 
 @bp.before_app_request

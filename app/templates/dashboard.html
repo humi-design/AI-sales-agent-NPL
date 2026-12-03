@@ -1,11 +1,27 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_macros.html" import score_chip, status_pill, empty_state, analysis_source_badge %}
-{% block title %}Dashboard{% endblock %}
-{% block page_title %}Dashboard{% endblock %}
-{% block page_sub %}Live view of buyer discovery, outreach and follow-ups. Only real database records are shown.{% endblock %}
+{% block title %}Home{% endblock %}
+{% block page_title %}Home{% endblock %}
+{% block page_sub %}A clear view of what needs your attention today. Only real database records are shown.{% endblock %}
 
 {% block content %}
+<div class="home-hero mb-3">
+  <div class="home-hero-copy">
+    <div class="eyebrow">{{ local_date }} · Nirmal sales desk</div>
+    <h2>{{ greeting }}, {{ user_name }}.</h2>
+    <p>
+      {% if stats.followups_due %}
+      You have {{ stats.followups_due }} follow-up{{ '' if stats.followups_due == 1 else 's' }} due and {{ stats.drafts_pending }} draft{{ '' if stats.drafts_pending == 1 else 's' }} waiting for review.
+      {% elif stats.drafts_pending %}
+      {{ stats.drafts_pending }} personalised draft{{ '' if stats.drafts_pending == 1 else 's' }} {{ 'is' if stats.drafts_pending == 1 else 'are' }} waiting for your review.
+      {% else %}
+      No urgent follow-ups today. It is a good moment to find a few new buyers.
+      {% endif %}
+    </p>
+  </div>
+  <div class="home-hero-mark" aria-hidden="true">NP</div>
+</div>
 {% if first_run %}
 <div class="panel mb-3">
   <div class="panel-body">
@@ -15,7 +31,7 @@
         <h2 class="section-title mb-2" style="font-size:20px">No buyers discovered yet</h2>
         <p class="lead-copy mb-3">The workspace is empty, which is the honest starting point. Connect a search provider and Groq, then run your first live buyer search. Companies are only saved after public research and relevance scoring.</p>
         <div class="d-flex flex-wrap gap-2">
-          <a class="btn btn-navy" href="{{ url_for('buyers.index') }}">{{ icon('search', 'me-1') }} Find buyers</a>
+          <a class="btn btn-navy" href="{{ url_for('buyers.index') }}">{{ icon('search', 'me-1') }} Find new buyers</a>
           <a class="btn btn-outline-navy" href="{{ url_for('settings.index') }}">Configure integrations</a>
         </div>
       </div>
@@ -44,33 +60,31 @@
 <div class="quick-grid mb-3">
   <a class="quick-card" href="{{ url_for('buyers.index') }}">
     <span class="quick-icon">{{ icon('search') }}</span>
-    <span><span class="t d-block">Find Buyers</span><span class="s">Live external search</span></span>
+    <span><span class="t d-block">Find new buyers</span><span class="s">Live search across your target markets</span></span>
     <span class="arrow">{{ icon('chevron') }}</span>
   </a>
   <a class="quick-card" href="{{ url_for('companies.index', status='new') }}">
     <span class="quick-icon">{{ icon('building') }}</span>
-    <span><span class="t d-block">Review New Leads</span><span class="s">{{ stats.new_today }} discovered today</span></span>
+    <span><span class="t d-block">Review companies</span><span class="s">{{ stats.new_today }} new today · {{ stats.qualified_total }} qualified</span></span>
     <span class="arrow">{{ icon('chevron') }}</span>
   </a>
   <a class="quick-card" href="{{ url_for('emails.index') }}">
     <span class="quick-icon">{{ icon('mail') }}</span>
-    <span><span class="t d-block">Write Emails</span><span class="s">{{ stats.drafts_pending }} draft{{ '' if stats.drafts_pending == 1 else 's' }} to review</span></span>
+    <span><span class="t d-block">Write emails</span><span class="s">{{ stats.drafts_pending }} draft{{ '' if stats.drafts_pending == 1 else 's' }} to review</span></span>
     <span class="arrow">{{ icon('chevron') }}</span>
   </a>
-  <a class="quick-card" href="{{ url_for('emails.followups') }}">
-    <span class="quick-icon">{{ icon('clock') }}</span>
-    <span><span class="t d-block">View Follow-ups</span><span class="s">{{ stats.followups_due }} due now</span></span>
+  <a class="quick-card" href="{{ url_for('activity.index') }}">
+    <span class="quick-icon">{{ icon('activity') }}</span>
+    <span><span class="t d-block">View sales activity</span><span class="s">{{ stats.followups_due }} follow-up{{ '' if stats.followups_due == 1 else 's' }} due · recent history</span></span>
     <span class="arrow">{{ icon('chevron') }}</span>
   </a>
 </div>
 
 <div class="stat-strip mb-3">
-  <div class="stat"><div class="num">{{ stats.new_today }}</div><div class="lbl">Discovered today</div></div>
-  <div class="stat accent"><div class="num">{{ stats.qualified_total }}</div><div class="lbl">Qualified companies</div></div>
-  <div class="stat"><div class="num">{{ stats.drafts_pending }}</div><div class="lbl">Drafts awaiting review</div></div>
+  <div class="stat"><div class="num">{{ stats.new_today }}</div><div class="lbl">New companies today</div></div>
+  <div class="stat"><div class="num">{{ stats.drafts_pending }}</div><div class="lbl">Drafts to review</div></div>
   <div class="stat {{ 'warn' if stats.followups_due }}"><div class="num">{{ stats.followups_due }}</div><div class="lbl">Follow-ups due</div></div>
   <div class="stat"><div class="num">{{ stats.replies_week }}</div><div class="lbl">Replies this week</div></div>
-  <div class="stat accent"><div class="num">{{ stats.rfq_count }}</div><div class="lbl">RFQ / quotation stage</div></div>
 </div>
 
 <div class="row g-3">
@@ -104,7 +118,7 @@
           </table>
         </div>
         {% else %}
-        {{ empty_state('Nothing discovered today yet', 'Daily discovery may be disabled, or the last run found no new qualified companies. Run a search or check Settings.', url_for('buyers.index'), 'Run a buyer search', 'search') }}
+        {{ empty_state('Nothing discovered today yet', 'Daily discovery may be disabled, or the last run found no new qualified companies. Run a search or check the server configuration.', url_for('buyers.index'), 'Run a buyer search', 'search') }}
         {% endif %}
       </div>
     </div>
@@ -203,7 +217,10 @@
           {% for reply in replies %}
           <li>
             <div class="fw-650 text-ink">{{ reply.subject or '(no subject)' }}</div>
-            <div class="small text-muted">{{ reply.from_addr }} · {{ reply.received_at.strftime('%d %b') if reply.received_at else '' }}</div>
+            <div class="small text-muted">
+              {{ reply.from_addr }} · {{ reply.received_at.strftime('%d %b') if reply.received_at else '' }}
+              {% if reply.classification %} · <span class="pill outline">{{ reply.classification|replace('_', ' ') }}</span>{% endif %}
+            </div>
           </li>
           {% endfor %}
         </ul>

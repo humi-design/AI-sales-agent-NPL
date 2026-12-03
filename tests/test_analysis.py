@@ -84,3 +84,35 @@ def test_qualification_thresholds():
     assert analysis.qualification_for(60) == "Medium"
     assert analysis.qualification_for(40) == "Low"
     assert analysis.qualification_for(10) == "Not a fit"
+
+
+def test_groq_analysis_normalizes_fields_and_qualification(monkeypatch):
+    monkeypatch.setattr(
+        analysis.groq_client,
+        "complete_json",
+        lambda *args, **kwargs: {
+            "is_relevant": True,
+            "company_name": "Acme Fasteners",
+            "country": "Germany",
+            "city": "Hamburg",
+            "buyer_category": "Fastener distributor",
+            "products_sold": "DIN 933, A2 stainless steel",
+            "fastener_relevance": "Public catalogue lists DIN and A2 products.",
+            "potential_purchasing_requirements": "Potential DIN and A2 sourcing.",
+            "product_compatibility": "Possible overlap with Nirmal DIN and A2 ranges.",
+            "description": "Industrial fastener distributor.",
+            "scores": {
+                "product_relevance": 30, "buyer_relevance": 25, "geographic_fit": 15,
+                "purchasing_evidence": 10, "contact_availability": 10, "information_quality": 5,
+            },
+            "score_reasons": ["Public catalogue evidence."],
+            "missing_information": ["Purchasing intent not verified"],
+            "recommended_action": "Write a specific email.",
+            "summary": "Relevant German distributor.",
+        },
+    )
+    result = analysis._groq_analysis(_research(), {"countries": ["Germany"]})
+    assert result["analysis_source"] == "groq"
+    assert result["qualification"] == "High"
+    assert result["potential_purchasing_requirements"]
+    assert result["product_compatibility"]

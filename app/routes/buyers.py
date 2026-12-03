@@ -1,3 +1,5 @@
+import re
+
 from flask import Blueprint, current_app, jsonify, render_template, request
 from sqlalchemy.orm import joinedload
 
@@ -11,9 +13,55 @@ from ..services.groq_client import is_configured as groq_configured
 from ..services.search_provider import provider_status
 from ..services.settings_service import get_settings
 from ..utils import clean_text, utcnow
-from .common import json_error, json_ok, serialize_job
+from .common import json_error, json_ok, parse_int, serialize_job
 
 bp = Blueprint("buyers", __name__)
+
+PRODUCT_CATEGORIES = [
+    "Metric fasteners M4–M36",
+    "DIN standard fasteners",
+    "Carbon steel fasteners",
+    "Stainless steel SS303/SS304/SS316",
+    "A2 stainless steel fasteners",
+    "A4 stainless steel fasteners",
+    "Bolts, screws, nuts and washers",
+    "Custom / drawing-based components",
+]
+
+TECHNICAL_RE = r"\b(?:DIN\s?\d{3,4}|A2|A4|SS\s?30[34]|SS\s?316|M\d{1,2})\b"
+
+
+def _form_params(country: str, category: str, product: str, keywords: str) -> dict:
+    product_terms = [product] if product else []
+    if category:
+        product_terms.append(category)
+    product_terms.extend(
+        clean_text(part, 120) for part in keywords.replace(";", ",").split(",") if clean_text(part, 120)
+    )
+    technical = []
+    for match in re.findall(TECHNICAL_RE, keywords + " " + product, re.I):
+        value = match.upper().replace(" ", "")
+        if value not in technical:
+            technical.append(value)
+    return {
+        "countries": [country] if country else [],
+        "buyer_categories": [category] if category else [],
+        "product_keywords": list(dict.fromkeys(product_terms))[:6],
+        "technical_terms": technical[:6],
+        "search_queries": [],
+        "interpreted_by": "form",
+        "notes": "Structured filters supplied on the Find Buyers page.",
+    }
+
+
+def _query_from_form(country: str, category: str, product: str, keywords: str) -> str:
+    parts = [part for part in (category, product, keywords) if part]
+    if not parts:
+        parts = ["fastener buyers"]
+    query = "Find " + " ".join(parts)
+    if country:
+        query += f" in {country}"
+    return query[:400]
 
 
 @bp.get("/buyers")
@@ -28,6 +76,10 @@ def index():
         settings=settings,
         provider=provider_status(),
         groq_ready=groq_configured(),
+        countries=settings.countries(),
+        categories=settings.categories(),
+        product_categories=PRODUCT_CATEGORIES,
+        default_company_count=10,
         job_id=request.args.get("job", type=int),
         examples=[
             "Find stainless steel fastener importers in Germany",
@@ -47,14 +99,29 @@ def index():
 def search():
     data = request.get_json(silent=True) or request.form
     query = clean_text(data.get("query") or "", 400)
+    country = clean_text(data.get("country") or "", 80)
+    category = clean_text(data.get("buyer_category") or "", 120)
+    product = clean_text(data.get("product_category") or "", 120)
+    keywords = clean_text(data.get("keywords") or "", 300)
+    company_count = parse_int(data.get("company_count"), 10, 1, 20)
+    structured = any((country, category, product, keywords))
+    if len(query) < 3 and not structured:
+        return json_error("Enter a search request or choose at least one filter.")
     if len(query) < 3:
-        return json_error("Enter a buyer search request of at least 3 characters.")
+        query = _query_from_form(country, category, product, keywords)
     if not provider_status().get("configured"):
         return json_error(
-            "No search provider API key is configured. Add one in Settings before searching.", 400
+            "No search provider API key is configured on the server.", 400
         )
-    job = start_search_job(current_app._get_current_object(), query, kind="manual", created_by="dashboard")
-    return json_ok({"job_id": job.id, "status": job.status, "query": query})
+    params = _form_params(country, category, product, keywords) if structured else None
+    job = start_search_job(
+        current_app._get_current_object(), query, kind="manual", created_by="dashboard",
+        params=params, max_companies=company_count,
+    )
+    return json_ok({
+        "job_id": job.id, "status": job.status, "query": query,
+        "max_companies": job.max_companies,
+    })
 
 
 @bp.get("/api/search-jobs/<int:job_id>")

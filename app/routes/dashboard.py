@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
-from flask import Blueprint, render_template
+from flask import Blueprint, render_template, session
 from sqlalchemy import func
 
 from ..extensions import db
@@ -57,6 +58,13 @@ def index():
     pipeline_total = sum(pipeline_counts.values())
     recent_activity = Activity.query.order_by(Activity.created_at.desc()).limit(8).all()
     last_job = SearchJob.query.order_by(SearchJob.created_at.desc()).first()
+    settings = get_settings()
+    try:
+        local_now = datetime.now(ZoneInfo(settings.timezone or "Asia/Kolkata"))
+    except Exception:
+        local_now = datetime.now()
+    greeting = "Good morning" if local_now.hour < 12 else ("Good afternoon" if local_now.hour < 17 else "Good evening")
+    user_name = (session.get("user") or "there").split("@")[0]
 
     stats = {
         "new_today": Company.query.filter(Company.discovered_at >= today_start).count(),
@@ -67,9 +75,6 @@ def index():
         ).count(),
         "replies_week": EmailMessage.query.filter(
             EmailMessage.direction == "in", EmailMessage.received_at >= week_ago
-        ).count(),
-        "rfq_count": Lead.query.filter(
-            Lead.status.in_(["rfq_received", "quotation_sent", "negotiation", "po_received"])
         ).count(),
     }
     first_run = Company.query.count() == 0 and SearchJob.query.count() == 0
@@ -90,6 +95,9 @@ def index():
         last_job=last_job,
         status_map=LEAD_STATUS_MAP,
         integrations=integration_status(),
-        settings=get_settings(),
+        settings=settings,
+        greeting=greeting,
+        user_name=user_name,
+        local_date=local_now.strftime("%A, %d %B"),
         today=utcnow().date(),
     )

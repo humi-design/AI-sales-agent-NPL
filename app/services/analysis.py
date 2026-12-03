@@ -71,8 +71,10 @@ PURCHASING_TERMS = (
 ANALYSIS_SYSTEM = """You are a B2B sales research analyst for Nirmal Precision, an Indian
 industrial fastener manufacturer. Analyse only the supplied public website text and search
 snippet. Never invent contact names, email addresses, phone numbers, import volumes,
-customer relationships, certifications, purchasing requirements or product availability.
-If a fact is not present in the supplied text, list it under missing_information instead.
+customer relationships, certifications or product availability. You may describe potential
+purchasing requirements or product compatibility only when the supplied text supports the
+inference; otherwise say it is not stated. If a fact is not present in the supplied text,
+list it under missing_information instead.
 Return only valid JSON."""
 
 ANALYSIS_SCHEMA = """{
@@ -83,6 +85,8 @@ ANALYSIS_SCHEMA = """{
   "buyer_category": "one of: Fastener importer, Fastener distributor, Industrial wholesaler, Fastener stockist, OEM manufacturer, Automotive component manufacturer, Industrial supplier, Engineering procurement company, Not a fastener buyer",
   "products_sold": "products mentioned in the supplied text, or empty string",
   "fastener_relevance": "assessment grounded in quoted product evidence",
+  "potential_purchasing_requirements": "potential sourcing needs implied by the supplied text; say 'not stated' when not evidenced",
+  "product_compatibility": "which Nirmal product families could match this buyer, grounded only in supplied evidence",
   "description": "1-2 factual sentences using only supplied facts",
   "scores": {
     "product_relevance": 0-30,
@@ -291,18 +295,21 @@ Return JSON exactly matching:
         "information_quality": _clamp(scores.get("information_quality"), 5),
     }
     total = sum(components.values())
+    is_relevant = bool(raw.get("is_relevant")) and total >= 30
     return {
-        "is_relevant": bool(raw.get("is_relevant")) and total >= 30,
+        "is_relevant": is_relevant,
         "company_name": clean_text(str(raw.get("company_name") or ""), 200),
         "country": _norm_country(str(raw.get("country") or "")) or clean_text(str(raw.get("country") or ""), 80),
         "city": clean_text(str(raw.get("city") or ""), 120),
         "buyer_category": clean_text(str(raw.get("buyer_category") or ""), 120),
         "products_sold": clean_text(str(raw.get("products_sold") or ""), 600),
         "fastener_relevance": clean_text(str(raw.get("fastener_relevance") or ""), 800),
+        "potential_purchasing_requirements": clean_text(str(raw.get("potential_purchasing_requirements") or ""), 800),
+        "product_compatibility": clean_text(str(raw.get("product_compatibility") or ""), 800),
         "description": clean_text(str(raw.get("description") or ""), 700),
         "scores": components,
         "score": total,
-        "qualification": "Not a fit" if is_non_company else qualification_for(total),
+        "qualification": qualification_for(total) if is_relevant else "Not a fit",
         "score_reasons": [clean_text(str(r), 300) for r in (raw.get("score_reasons") or [])][:8],
         "missing_information": [clean_text(str(r), 200) for r in (raw.get("missing_information") or [])][:8],
         "recommended_action": clean_text(str(raw.get("recommended_action") or ""), 250),
@@ -393,10 +400,18 @@ def _heuristic_analysis(research: dict, params: dict) -> dict:
             "Public website text contains fastener product terms." if product_hits
             else "No fastener product terms were found in the public website text."
         ),
+        "potential_purchasing_requirements": (
+            "Public text mentions purchasing/sourcing terms: " + ", ".join(purchasing_hits[:6]) + ". Specific requirements are not confirmed."
+            if purchasing_hits else "Not stated in the public website text."
+        ),
+        "product_compatibility": (
+            "Public text mentions " + ", ".join(product_hits[:8]) + "; possible overlap with Nirmal's metric, DIN, carbon steel or stainless steel ranges. Confirm against drawings and specifications."
+            if product_hits else "No fastener product overlap could be established from the public text."
+        ),
         "description": description,
         "scores": components,
         "score": total,
-        "qualification": "Not a fit" if is_non_company else qualification_for(total),
+        "qualification": qualification_for(total) if is_relevant else "Not a fit",
         "score_reasons": reasons or ["Limited public information available for assessment."],
         "missing_information": missing[:6],
         "recommended_action": "Review the website and look for a named purchasing contact before emailing."

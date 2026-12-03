@@ -17,10 +17,12 @@
 {%- endmacro %}
 
 {% macro integration_badge(item) -%}
-{% if item.configured %}
+{% if item.connected %}
 <span class="status-badge ok">Connected</span>
+{% elif item.configured %}
+<span class="status-badge pending">Configured · test required</span>
 {% else %}
-<span class="status-badge pending">Awaiting setup</span>
+<span class="status-badge pending">Not configured</span>
 {% endif %}
 {%- endmacro %}
 
@@ -35,7 +37,7 @@
 </div>
 {%- endmacro %}
 
-{% macro pagination(p, endpoint) -%}
+{% macro render_pagination(p, endpoint) -%}
 {% if p.pages > 1 %}
 {% set args = request.args.to_dict() %}
 {% set _ = args.pop('page', None) %}

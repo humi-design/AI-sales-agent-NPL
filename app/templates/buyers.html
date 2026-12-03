@@ -18,7 +18,7 @@
     </div>
 
     <form id="searchForm" class="search-box" autocomplete="off">
-      <input id="searchQuery" name="query" placeholder="e.g. Find stainless steel fastener importers in Germany" maxlength="400" required>
+      <input id="searchQuery" name="query" placeholder="e.g. Find stainless steel fastener importers in Germany" maxlength="400">
       <button id="searchButton" class="btn btn-navy" type="submit">{{ icon('search', 'me-1') }} Search buyers</button>
     </form>
     <div class="example-chips">
@@ -28,9 +28,53 @@
     </div>
   </section>
 
+  <div class="panel mb-3">
+    <div class="panel-body py-3">
+      <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+        <div class="fact-label">Or search by filters</div>
+        <div class="small text-muted">Choose any combination. Leave the text box empty if you prefer filters only.</div>
+      </div>
+      <div class="filter-grid">
+        <div>
+          <label class="form-label" for="filterCountry">Country</label>
+          <select class="form-select form-select-sm" id="filterCountry">
+            <option value="">Any target market</option>
+            {% for country in countries %}<option value="{{ country }}">{{ country }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterCategory">Buyer category</label>
+          <select class="form-select form-select-sm" id="filterCategory">
+            <option value="">Any buyer category</option>
+            {% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterProduct">Fastener product</label>
+          <select class="form-select form-select-sm" id="filterProduct">
+            <option value="">Any fastener product</option>
+            {% for product in product_categories %}<option value="{{ product }}">{{ product }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterCount">Number of companies</label>
+          <input class="form-control form-control-sm" id="filterCount" type="number" min="1" max="20" value="{{ default_company_count }}">
+        </div>
+        <div class="filter-keywords">
+          <label class="form-label" for="filterKeywords">Keywords</label>
+          <input class="form-control form-control-sm" id="filterKeywords" maxlength="300" placeholder="e.g. DIN 933, A2 stainless steel, M8, washers">
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <button class="btn btn-sm btn-navy" id="filterSearchButton" type="button">{{ icon('search', 'me-1') }} Search with filters</button>
+          <button class="btn btn-sm btn-quiet" id="clearFiltersButton" type="button">Clear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   {% if not provider.configured %}
   <div class="alert alert-warning d-flex align-items-center gap-2">
-    <div><strong>Search provider not configured.</strong> Add a Firecrawl, Brave, SerpAPI or Tavily API key in Settings. Searches are disabled until then — no leads are invented to fill the page.</div>
+    <div><strong>Search provider not configured.</strong> Set SEARCH_API_KEY and SEARCH_PROVIDER in the server configuration. Searches are disabled until then — no leads are invented to fill the page.</div>
     <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#search">Configure search</a>
   </div>
   {% endif %}
@@ -101,8 +145,8 @@
         <div class="panel-head"><div class="panel-title">How this search works</div></div>
         <div class="panel-body">
           <ol class="small text-soft ps-3 mb-0" style="line-height:1.7">
-            <li>Groq interprets your request into country, buyer type and product terms.</li>
-            <li>The configured search provider returns public web results.</li>
+            <li>Free-text requests are interpreted by Groq. Structured filters are used directly.</li>
+            <li>The configured search provider returns fresh public web results.</li>
             <li>Company websites are read only when robots.txt allows it.</li>
             <li>Public emails, phones and product evidence are extracted.</li>
             <li>Groq scores each company 0–100 and explains the score.</li>

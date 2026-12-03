@@ -56,6 +56,8 @@ class Company(db.Model):
     category = db.Column(db.String(120))
     products = db.Column(db.Text)
     fastener_relevance = db.Column(db.Text)
+    purchasing_requirements = db.Column(db.Text)
+    product_compatibility = db.Column(db.Text)
     email = db.Column(db.String(255))
     phone = db.Column(db.String(80))
     contact_page = db.Column(db.String(500))
@@ -84,8 +86,10 @@ class Company(db.Model):
     __table_args__ = (Index("ix_companies_status_score", "status", "lead_score"),)
 
     def set_identity(self, name: str, website: str, country: str, domain: str):
+        from .services.url_guard import safe_http_url
+
         self.name = (name or domain or "Unknown company").strip()[:255]
-        self.website = (website or "").strip()[:500] or None
+        self.website = (safe_http_url(website) or "")[:500] or None
         self.country = (country or "").strip()[:120] or None
         self.normalized_domain = domain or None
         self.dedupe_key = dedupe_key(domain, self.name, self.country or "")
@@ -155,6 +159,7 @@ class SearchJob(db.Model):
     query_text = db.Column("query", db.Text)
     interpreted = db.Column(db.JSON, default=dict)
     provider = db.Column(db.String(40))
+    max_companies = db.Column(db.Integer, default=15)
     status = db.Column(db.String(20), default="queued", nullable=False, index=True)
     error = db.Column(db.Text)
     results_found = db.Column(db.Integer, default=0)
@@ -249,6 +254,8 @@ class EmailMessage(db.Model):
     subject = db.Column(db.String(300))
     body = db.Column(db.Text)
     snippet = db.Column(db.Text)
+    classification = db.Column(db.String(40))
+    classification_summary = db.Column(db.Text)
     received_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
@@ -302,7 +309,6 @@ class UserSettings(db.Model):
     groq_model = db.Column(db.String(120))
     search_provider = db.Column(db.String(40), default="firecrawl")
     timezone = db.Column(db.String(80), default="Asia/Kolkata")
-    admin_password_hash = db.Column(db.String(255))
     last_daily_run_at = db.Column(db.DateTime)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
@@ -340,7 +346,6 @@ class EmailAccount(db.Model):
     smtp_host = db.Column(db.String(255))
     smtp_port = db.Column(db.Integer, default=587)
     username = db.Column(db.String(255))
-    password_encrypted = db.Column(db.Text)
     use_ssl = db.Column(db.Boolean, default=True)
     smtp_starttls = db.Column(db.Boolean, default=True)
     auth_method = db.Column(db.String(40), default="app_password")
@@ -352,10 +357,11 @@ class EmailAccount(db.Model):
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
 
 
-class Secret(db.Model):
-    __tablename__ = "secrets"
+class IntegrationCheck(db.Model):
+    __tablename__ = "integration_checks"
 
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(80), nullable=False, unique=True)
-    value_encrypted = db.Column(db.Text, nullable=False)
-    updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
+    name = db.Column(db.String(40), primary_key=True)
+    last_attempt_at = db.Column(db.DateTime)
+    last_success_at = db.Column(db.DateTime)
+    last_status = db.Column(db.String(20), default="untested", nullable=False)
+    last_message = db.Column(db.String(300))

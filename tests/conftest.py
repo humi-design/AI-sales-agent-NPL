@@ -13,6 +13,7 @@ def app(tmp_path):
         "DISABLE_BACKGROUND_JOBS": True,
         "SECRET_KEY": "test-secret-key-not-for-production",
         "ADMIN_USERNAME": "tester",
+        "ADMIN_PASSWORD_HASH": "",
         "ADMIN_PASSWORD": "test-password-123",
         "SERVER_NAME": "localhost",
     })

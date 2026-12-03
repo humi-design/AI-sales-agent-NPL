@@ -20,7 +20,8 @@
           </div>
           <div class="text-muted small">
             {{ company.country or 'Country unknown' }}{% if company.city %} · {{ company.city }}{% endif %} · {{ company.category or 'Buyer type unclassified' }}
-            {% if company.website %} · <a href="{{ company.website }}" target="_blank" rel="noopener noreferrer">{{ company.normalized_domain or company.website }}</a>{% endif %}
+            {% set website = company.website|safe_url %}
+            {% if website %} · <a href="{{ website }}" target="_blank" rel="noopener noreferrer">{{ company.normalized_domain or website }}</a>{% endif %}
           </div>
         </div>
         <div class="d-flex flex-wrap gap-2">
@@ -57,7 +58,8 @@
 
           <dl class="kv mb-3">
             <dt>Website</dt>
-            <dd>{% if company.website %}<a href="{{ company.website }}" target="_blank" rel="noopener noreferrer">{{ company.website }}</a>{% else %}—{% endif %}</dd>
+            {% set website = company.website|safe_url %}
+            <dd>{% if website %}<a href="{{ website }}" target="_blank" rel="noopener noreferrer">{{ website }}</a>{% else %}—{% endif %}</dd>
             <dt>Country / city</dt>
             <dd>{{ company.country or 'Not confirmed' }}{% if company.city %} · {{ company.city }}{% endif %}</dd>
             <dt>Buyer type</dt>
@@ -85,6 +87,25 @@
           <div class="fact-label mb-1">Fastener relevance</div>
           <p class="text-soft small mb-3">{{ company.fastener_relevance }}</p>
           {% endif %}
+
+          <div class="row g-3 mb-3">
+            <div class="col-md-6">
+              <div class="fact-label mb-1">
+                Potential purchasing requirements
+                <span class="badge-soft">{{ 'AI assessment' if company.analysis_source == 'groq' else 'Heuristic assessment' }}</span>
+              </div>
+              <p class="text-soft small mb-0">{{ company.purchasing_requirements or 'Not stated in the public research. Confirm directly with the company.' }}</p>
+              <div class="form-text">Potential only. Not verified purchasing intent.</div>
+            </div>
+            <div class="col-md-6">
+              <div class="fact-label mb-1">
+                Product compatibility with Nirmal
+                <span class="badge-soft">{{ 'AI assessment' if company.analysis_source == 'groq' else 'Heuristic assessment' }}</span>
+              </div>
+              <p class="text-soft small mb-0">{{ company.product_compatibility or 'No product overlap could be established from public information.' }}</p>
+              <div class="form-text">Confirm standards, grades and drawings before quoting.</div>
+            </div>
+          </div>
 
           {% if company.recommended_action %}
           <div class="callout mb-3"><strong>Recommended next action:</strong> {{ company.recommended_action }}</div>
@@ -310,7 +331,8 @@
           {% if company.source_urls %}
           <ul class="small mb-3 ps-3">
             {% for source in company.source_urls %}
-            <li class="mb-1"><a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source|truncate(52) }}</a></li>
+            {% set source_url = source|safe_url %}
+            {% if source_url %}<li class="mb-1"><a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">{{ source_url|truncate(52) }}</a></li>{% endif %}
             {% endfor %}
           </ul>
           {% else %}
@@ -321,14 +343,14 @@
             <dt>Discovered</dt><dd>{{ company.discovered_at.strftime('%d %b %Y') }}</dd>
             <dt>Researched</dt><dd>{{ company.last_researched_at.strftime('%d %b %Y · %H:%M') if company.last_researched_at else 'Never' }}</dd>
           </dl>
-          <button class="btn btn-sm btn-outline-navy w-100 mt-2" id="researchBtnBottom" type="button" onclick="document.getElementById('researchBtn').click()">{{ icon('refresh', 'me-1') }} Refresh public research</button>
+          <button class="btn btn-sm btn-outline-navy w-100 mt-2" id="researchBtnBottom" type="button" data-click-target="researchBtn">{{ icon('refresh', 'me-1') }} Refresh public research</button>
         </div>
       </div>
 
       <div class="panel">
         <div class="panel-head"><div class="panel-title">Data integrity</div></div>
         <div class="panel-body">
-          <p class="small text-muted mb-0">Public facts come from the company's own website and search results. AI assessments are clearly labelled and may be wrong. No contact names, emails, phone numbers, import volumes, certifications or purchasing requirements are invented. A score is not proof of buying intent.</p>
+          <p class="small text-muted mb-0">Public facts come from the company's own website and search results. AI assessments are clearly labelled and may be wrong. Contact details, import volumes and certifications are never invented. Potential purchasing requirements and product compatibility are inferences, not confirmed intent. A score is not proof of buying intent.</p>
         </div>
       </div>
     </div>

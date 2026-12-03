@@ -10,9 +10,9 @@
 <div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
   <div>
     <strong>Business email is not connected.</strong>
-    Drafts are stored locally in this application only. Sending, mailbox draft saving and reply sync stay disabled until the mailbox passes a connection test.
+    The business mailbox is configured on the server. Sending, mailbox draft saving and reply sync stay disabled until it passes a connection test.
   </div>
-  <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#email">Connect email</a>
+  <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#email">Server email setup</a>
 </div>
 {% else %}
 <div class="panel mb-3">
@@ -98,11 +98,13 @@
         <li>
           <div class="d-flex align-items-center gap-2">
             <span class="pill blue">Inbound</span>
+            {% if reply.classification %}<span class="pill outline">{{ reply.classification|replace('_', ' ') }}</span>{% endif %}
             <div class="fw-650 text-ink">{{ reply.subject or '(no subject)' }}</div>
             {% if reply.company_id %}<a class="small ms-auto" href="{{ url_for('companies.detail', company_id=reply.company_id) }}">{{ reply.company.name if reply.company else 'Open company' }}</a>{% endif %}
           </div>
           <div class="small text-muted">{{ reply.from_addr }} · {{ reply.received_at.strftime('%d %b %Y · %H:%M') if reply.received_at else '' }}</div>
           <div class="small text-soft mt-1">{{ reply.snippet or (reply.body or '')|truncate(220) }}</div>
+          {% if reply.classification_summary %}<div class="small text-muted mt-1">{{ reply.classification_summary }}</div>{% endif %}
         </li>
         {% endfor %}
       </ul>

@@ -6,9 +6,9 @@ from sqlalchemy.orm import joinedload
 from ..extensions import db, limiter
 from ..models import EmailAccount, EmailDraft, EmailMessage, FollowUp, Company, Lead
 from ..services.discovery import ensure_lead, log_activity
-from ..services.email_generation import generate_email, rewrite_email
+from ..services.email_generation import generate_email, generate_followup, rewrite_email
 from ..services.email_service import (
-    PROVIDER_PRESETS, fetch_replies, get_active_account, save_draft_to_mailbox, send_draft,
+    fetch_replies, get_active_account, save_draft_to_mailbox, send_draft,
 )
 from ..services.groq_client import AINotConfigured, AIError, is_configured
 from ..utils import clean_text, utcnow
@@ -73,7 +73,7 @@ def new(company_id: int):
     draft = EmailDraft(company_id=company.id, to_email=suggested, status="draft")
     return render_template(
         "email_editor.html", draft=draft, company=company, is_new=True,
-        account=get_active_account(), ai_ready=is_configured(), presets=PROVIDER_PRESETS,
+        account=get_active_account(), ai_ready=is_configured(),
     )
 
 
@@ -112,7 +112,7 @@ def detail(draft_id: int):
         return redirect(url_for("emails.index"))
     return render_template(
         "email_editor.html", draft=draft, company=draft.company, is_new=False,
-        account=get_active_account(), ai_ready=is_configured(), presets=PROVIDER_PRESETS,
+        account=get_active_account(), ai_ready=is_configured(),
     )
 
 
@@ -217,6 +217,40 @@ def rewrite(draft_id: int):
     log_activity(draft.company, "draft_rewritten", f"Email draft rewritten ({action}).", lead=draft.lead)
     db.session.commit()
     return json_ok({"subject": draft.subject, "body": draft.body, "message": f"Draft rewritten ({action})."})
+
+
+@bp.post("/emails/<int:draft_id>/followup")
+@limiter.limit("8 per minute")
+def followup_draft(draft_id: int):
+    previous = db.session.get(EmailDraft, draft_id)
+    if not previous:
+        flash("Draft not found.", "danger")
+        return redirect(url_for("emails.index"))
+    if previous.status != "sent":
+        flash("A follow-up can be drafted after the original email has been sent.", "warning")
+        return redirect(url_for("emails.detail", draft_id=previous.id))
+    try:
+        result = generate_followup(previous.company, previous, sender_name=_sender_name())
+    except AINotConfigured as exc:
+        flash(str(exc), "warning")
+        return redirect(url_for("emails.detail", draft_id=previous.id))
+    except AIError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("emails.detail", draft_id=previous.id))
+    draft = EmailDraft(
+        company_id=previous.company_id,
+        lead_id=previous.lead_id,
+        to_email=previous.to_email,
+        subject=result["subject"][:300],
+        body=result["body"][:20000],
+        status="draft",
+        ai_generated=True,
+    )
+    db.session.add(draft)
+    log_activity(previous.company, "followup_drafted", f"Groq drafted a follow-up: {draft.subject}", lead=previous.lead)
+    db.session.commit()
+    flash("Follow-up draft created with Groq. Review it before sending.", "success")
+    return redirect(url_for("emails.detail", draft_id=draft.id))
 
 
 @bp.post("/emails/<int:draft_id>/send")

@@ -35,7 +35,7 @@ def is_configured() -> bool:
 def _client():
     key = get_groq_key()
     if not key:
-        raise AINotConfigured("Groq API key is not configured. Add it in Settings.")
+        raise AINotConfigured("Groq API key is not configured on the server.")
     from groq import Groq
 
     return Groq(api_key=key, timeout=60.0, max_retries=1)
@@ -46,7 +46,8 @@ def list_models() -> list[str]:
     try:
         response = client.models.list()
     except Exception as exc:  # pragma: no cover - network dependent
-        raise AIError(f"Could not list Groq models: {_safe_error(exc)}") from exc
+        current_app.logger.warning("Groq model list failed: %s", _safe_error(exc))
+        raise AIError("Could not list Groq models. Check the server-side API key.") from exc
     ids = [getattr(m, "id", "") for m in getattr(response, "data", [])]
     return sorted(i for i in ids if i)
 
@@ -124,7 +125,8 @@ def complete_json(system: str, user: str, temperature: float = 0.2, max_tokens: 
                 model=model, messages=messages, temperature=temperature, max_tokens=max_tokens
             )
         except Exception as exc2:
-            raise AIError(f"Groq request failed: {_safe_error(exc2)}") from exc2
+            current_app.logger.warning("Groq request failed: %s", _safe_error(exc2))
+            raise AIError("Groq request failed. Check the server-side API key and model.") from exc2
     content = response.choices[0].message.content if response.choices else ""
     return _parse_json(content)
 
@@ -143,7 +145,8 @@ def complete_text(system: str, user: str, temperature: float = 0.4, max_tokens: 
             max_tokens=max_tokens,
         )
     except Exception as exc:
-        raise AIError(f"Groq request failed: {_safe_error(exc)}") from exc
+        current_app.logger.warning("Groq request failed: %s", _safe_error(exc))
+        raise AIError("Groq request failed. Check the server-side API key and model.") from exc
     return (response.choices[0].message.content or "").strip()
 
 
@@ -166,6 +169,8 @@ def test_connection() -> dict:
             "models": models,
         }
     except (AIError, AINotConfigured) as exc:
-        return {"ok": False, "message": str(exc), "model": None, "models": []}
+        current_app.logger.warning("Groq connection test failed: %s", exc)
+        return {"ok": False, "message": "Groq connection failed. Check the server-side API key and model.", "model": None, "models": []}
     except Exception as exc:  # pragma: no cover - network dependent
-        return {"ok": False, "message": _safe_error(exc), "model": None, "models": []}
+        current_app.logger.warning("Groq connection test failed: %s", _safe_error(exc))
+        return {"ok": False, "message": "Groq connection failed. Check the server-side API key and model.", "model": None, "models": []}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_macros.html" import pagination, empty_state %}
+{% from "_macros.html" import render_pagination, empty_state %}
 {% block title %}Activity{% endblock %}
 {% block page_title %}Activity{% endblock %}
 {% block page_sub %}Every discovery run, status change and source error is recorded.{% endblock %}
@@ -12,7 +12,7 @@
       <div class="panel-head">
         <div class="panel-title">Activity log</div>
         <form method="get" class="ms-auto d-flex gap-2">
-          <select class="form-select form-select-sm" name="kind" onchange="this.form.submit()">
+          <select class="form-select form-select-sm" name="kind" data-auto-submit>
             <option value="">All activity</option>
             {% for kind in kinds %}
             <option value="{{ kind }}" {{ 'selected' if selected_kind == kind }}>{{ kind|replace('_', ' ')|title }}</option>
@@ -35,7 +35,7 @@
           </li>
           {% endfor %}
         </ul>
-        {{ pagination(pagination, 'activity.index') }}
+        {{ render_pagination(pager, 'activity.index') }}
         {% else %}
         {{ empty_state('No activity yet', 'Discovery, research, email and pipeline events will appear here as you use the workspace.', url_for('dashboard.index'), 'Back to dashboard', 'activity') }}
         {% endif %}
