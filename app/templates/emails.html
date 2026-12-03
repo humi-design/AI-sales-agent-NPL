@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import empty_state, status_pill %}
+{% block title %}Email Workspace{% endblock %}
+{% block page_title %}Email Workspace{% endblock %}
+{% block page_sub %}Groq-personalised drafts, explicit sending and reply tracking through your own business mailbox.{% endblock %}
+
+{% block content %}
+{% if not account or account.last_test_status != 'ok' %}
+<div class="alert alert-warning d-flex flex-wrap align-items-center gap-2">
+  <div>
+    <strong>Business email is not connected.</strong>
+    The business mailbox is configured on the server. Sending, mailbox draft saving and reply sync stay disabled until it passes a connection test.
+  </div>
+  <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#email">Server email setup</a>
+</div>
+{% else %}
+<div class="panel mb-3">
+  <div class="panel-body py-3 d-flex flex-wrap align-items-center gap-3">
+    <span class="dot ok"></span>
+    <div>
+      <div class="fw-650 small">{{ account.email_address }}</div>
+      <div class="small text-muted">Connected · {{ account.provider }} · IMAP {{ account.imap_host }} · SMTP {{ account.smtp_host }}</div>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+      <form method="post" action="{{ url_for('emails.sync_replies') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-sm btn-outline-navy" type="submit">{{ icon('refresh', 'me-1') }} Check replies</button>
+      </form>
+      <a class="btn btn-sm btn-quiet" href="{{ url_for('settings.index') }}#email">Email settings</a>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="panel">
+  <div class="panel-head py-0">
+    <div class="tabs border-0 flex-grow-1">
+      <a class="tab {{ 'active' if tab == 'drafts' }}" href="{{ url_for('emails.index', tab='drafts') }}">Drafts <span class="n">{{ counts.drafts }}</span></a>
+      <a class="tab {{ 'active' if tab == 'sent' }}" href="{{ url_for('emails.index', tab='sent') }}">Sent <span class="n">{{ counts.sent }}</span></a>
+      <a class="tab {{ 'active' if tab == 'replies' }}" href="{{ url_for('emails.index', tab='replies') }}">Replies <span class="n">{{ counts.replies }}</span></a>
+      <a class="tab {{ 'active' if tab == 'followups' }}" href="{{ url_for('emails.index', tab='followups') }}">Follow-ups <span class="n">{{ counts.followups }}</span></a>
+    </div>
+    <a class="btn btn-sm btn-navy ms-2" href="{{ url_for('companies.index') }}">{{ icon('plus', 'me-1') }} New draft</a>
+  </div>
+
+  <div class="panel-body">
+    {% if tab == 'drafts' %}
+      {% if drafts %}
+      <div class="table-wrap">
+        <table class="table-clean">
+          <thead><tr><th>Company</th><th>Subject</th><th>Recipient</th><th>Status</th><th>Updated</th><th></th></tr></thead>
+          <tbody>
+            {% for draft in drafts %}
+            <tr>
+              <td><a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=draft.company_id) }}">{{ draft.company.name if draft.company else 'Unknown' }}</a></td>
+              <td>{{ draft.subject or '(no subject)' }}{% if draft.ai_generated %}<span class="pill blue ms-1">AI</span>{% endif %}</td>
+              <td class="small text-muted">{{ draft.to_email or 'no recipient' }}</td>
+              <td><span class="pill {{ 'green' if draft.status == 'approved' else 'amber' }}">{{ draft.status|title }}</span></td>
+              <td class="small text-muted">{{ draft.updated_at.strftime('%d %b %H:%M') }}</td>
+              <td class="text-end"><a class="btn btn-xs btn-outline-navy" href="{{ url_for('emails.detail', draft_id=draft.id) }}">Review</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      {{ empty_state('No drafts waiting', 'Open a company profile and generate a personalised email with Groq, or write one manually. Nothing is sent automatically.', url_for('companies.index'), 'Choose a company', 'mail') }}
+      {% endif %}
+
+    {% elif tab == 'sent' %}
+      {% if sent %}
+      <div class="table-wrap">
+        <table class="table-clean">
+          <thead><tr><th>Company</th><th>Subject</th><th>Recipient</th><th>Sent</th><th>Message ID</th><th></th></tr></thead>
+          <tbody>
+            {% for draft in sent %}
+            <tr>
+              <td><a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=draft.company_id) }}">{{ draft.company.name if draft.company else 'Unknown' }}</a></td>
+              <td>{{ draft.subject or '(no subject)' }}</td>
+              <td class="small text-muted">{{ draft.to_email }}</td>
+              <td class="small text-muted">{{ draft.sent_at.strftime('%d %b %Y · %H:%M') if draft.sent_at else '—' }}</td>
+              <td class="small mono text-muted">{{ (draft.provider_message_id or '—')|truncate(28) }}</td>
+              <td class="text-end"><a class="btn btn-xs btn-outline-navy" href="{{ url_for('emails.detail', draft_id=draft.id) }}">Open</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      {{ empty_state('No sent emails yet', 'Emails appear here after you review a draft and confirm sending through the connected mailbox.', url_for('emails.index'), 'Back to drafts', 'send') }}
+      {% endif %}
+
+    {% elif tab == 'replies' %}
+      {% if replies %}
+      <ul class="list-clean">
+        {% for reply in replies %}
+        <li>
+          <div class="d-flex align-items-center gap-2">
+            <span class="pill blue">Inbound</span>
+            {% if reply.classification %}<span class="pill outline">{{ reply.classification|replace('_', ' ') }}</span>{% endif %}
+            <div class="fw-650 text-ink">{{ reply.subject or '(no subject)' }}</div>
+            {% if reply.company_id %}<a class="small ms-auto" href="{{ url_for('companies.detail', company_id=reply.company_id) }}">{{ reply.company.name if reply.company else 'Open company' }}</a>{% endif %}
+          </div>
+          <div class="small text-muted">{{ reply.from_addr }} · {{ reply.received_at.strftime('%d %b %Y · %H:%M') if reply.received_at else '' }}</div>
+          <div class="small text-soft mt-1">{{ reply.snippet or (reply.body or '')|truncate(220) }}</div>
+          {% if reply.classification_summary %}<div class="small text-muted mt-1">{{ reply.classification_summary }}</div>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      {{ empty_state('No replies imported', 'Connect the business mailbox and use “Check replies”. Only IMAP-accessible replies can be imported; SMTP alone cannot read replies.', url_for('settings.index') ~ '#email', 'Configure email', 'reply') }}
+      {% endif %}
+
+    {% elif tab == 'followups' %}
+      {% if followups %}
+      <ul class="list-clean">
+        {% for f in followups %}
+        <li class="d-flex align-items-center gap-2">
+          <span class="pill {{ 'red' if f.due_date < today else 'amber' }}">{{ f.due_date.strftime('%d %b') }}</span>
+          <div class="flex-grow-1">
+            <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=f.company_id) }}">{{ f.company.name if f.company else 'Unknown company' }}</a>
+            <div class="small text-muted">{{ f.note or 'Follow up with this buyer.' }}</div>
+          </div>
+          {% if f.lead %}{{ status_pill(f.lead.status, f.lead.status_label) }}{% endif %}
+          <form method="post" action="{{ url_for('emails.complete_followup', followup_id=f.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-xs btn-outline-navy" type="submit">Done</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      <div class="mt-2"><a class="link-quiet" href="{{ url_for('emails.followups') }}">Open the full follow-up schedule →</a></div>
+      {% else %}
+      {{ empty_state('No open follow-ups', 'Sending an email automatically schedules a follow-up seven days later. You can also add one from any company profile.', url_for('emails.followups'), 'Follow-up schedule', 'clock') }}
+      {% endif %}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

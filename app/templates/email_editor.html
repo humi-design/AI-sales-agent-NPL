@@ -1,0 +1,230 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import score_chip, analysis_source_badge %}
+{% block title %}{{ 'New email' if is_new else 'Draft #' ~ draft.id }}{% endblock %}
+{% block page_title %}{{ 'New email' if is_new else 'Email draft' }}{% endblock %}
+{% block page_sub %}{{ company.name }}{% endblock %}
+
+{% block content %}
+<div id="emailEditor" data-company-id="{{ company.id }}" data-draft-id="{{ draft.id or '' }}" data-is-new="{{ '1' if is_new else '0' }}">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <a class="link-quiet" href="{{ url_for('companies.detail', company_id=company.id) }}">← {{ company.name }}</a>
+    {{ score_chip(company.lead_score, company.qualification) }}
+    <span class="pill {{ 'green' if draft.status == 'sent' else ('blue' if draft.status == 'approved' else 'amber') }}">{{ draft.status|title }}</span>
+    <span class="pill blue" id="aiBadge">{{ 'Groq generated' if draft.ai_generated else 'Not AI generated' }}</span>
+    {% if not is_new and draft.status == 'sent' %}
+    <span class="small text-muted ms-auto">Sent {{ draft.sent_at.strftime('%d %b %Y · %H:%M') if draft.sent_at else '' }} UTC</span>
+    {% endif %}
+  </div>
+
+  <div class="email-layout">
+    <div class="panel">
+      <div class="panel-head">
+        <div class="panel-title">{{ 'Compose email' if is_new else 'Review and edit' }}</div>
+        <span class="panel-sub ms-auto">Nothing is sent without a separate confirmation</span>
+      </div>
+      <div class="panel-body">
+        {% if not is_new and draft.status == 'sent' %}
+          <dl class="kv mb-3">
+            <dt>To</dt><dd>{{ draft.to_email }}</dd>
+            <dt>Subject</dt><dd>{{ draft.subject }}</dd>
+            <dt>Sent</dt><dd>{{ draft.sent_at.strftime('%d %b %Y · %H:%M') if draft.sent_at else '—' }} UTC</dd>
+            <dt>Message ID</dt><dd class="mono">{{ draft.provider_message_id or '—' }}</dd>
+          </dl>
+          <div class="fact-label mb-1">Email body</div>
+          <pre class="email-body mb-0" style="white-space:pre-wrap">{{ draft.body }}</pre>
+        {% else %}
+        <form id="emailForm" method="post" action="{{ url_for('emails.create') if is_new else url_for('emails.save', draft_id=draft.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          {% if is_new %}<input type="hidden" name="company_id" value="{{ company.id }}">{% endif %}
+          <input type="hidden" name="ai_generated" id="aiGeneratedInput" value="{{ '1' if draft.ai_generated else '0' }}">
+          <div class="mb-2">
+            <label class="form-label" for="toEmailInput">Recipient email</label>
+            <input class="form-control" id="toEmailInput" name="to_email" type="email" value="{{ draft.to_email or '' }}" placeholder="Public business email from the company profile">
+            <div class="form-text">Only use an address published by the company. Do not guess personal addresses.</div>
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="subjectInput">Subject</label>
+            <input class="form-control" id="subjectInput" name="subject" value="{{ draft.subject or '' }}" maxlength="300" placeholder="Specific and relevant to this buyer">
+          </div>
+          <div class="mb-2">
+            <label class="form-label" for="bodyInput">Body</label>
+            <textarea class="form-control email-body" id="bodyInput" name="body" rows="18" placeholder="Write the email, or generate a draft with Groq.">{{ draft.body or '' }}</textarea>
+            <div class="d-flex justify-content-between mt-1">
+              <span class="form-text">Plain text. Review every factual claim before sending.</span>
+              <span class="form-text" id="bodyCount"></span>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <button class="btn btn-navy" type="submit">{{ icon('check', 'me-1') }} Save draft locally</button>
+            {% if account and account.last_test_status == 'ok' %}
+            <div class="form-check ms-2">
+              <input class="form-check-input" type="checkbox" id="saveToMailbox" name="save_to_mailbox" value="1">
+              <label class="form-check-label small" for="saveToMailbox">Also copy to the mailbox Drafts folder</label>
+            </div>
+            {% endif %}
+          </div>
+        </form>
+
+        {% if not is_new %}
+        <div class="divider"></div>
+        <div class="d-flex flex-wrap gap-2">
+          {% if account and account.last_test_status == 'ok' %}
+          <form id="mailboxForm" method="post" action="{{ url_for('emails.mailbox_save', draft_id=draft.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-navy" type="submit">{{ icon('inbox', 'me-1') }} Save to mailbox drafts</button>
+          </form>
+          {% endif %}
+          <form method="post" action="{{ url_for('emails.delete', draft_id=draft.id) }}" data-confirm="Delete this draft from the local workspace? This cannot be undone." data-confirm-title="Delete draft" data-confirm-label="Delete" data-confirm-danger="1">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-danger-soft" type="submit">Delete draft</button>
+          </form>
+        </div>
+        <div class="mailbox-note">
+          {% if draft.mailbox_saved %}
+          {{ icon('check') }} {{ draft.mailbox_note or 'Saved to the mailbox Drafts folder.' }}
+          {% else %}
+          {{ draft.mailbox_note or 'This draft exists in the local database only. Use “Save to mailbox drafts” to copy it to your mailbox.' }}
+          {% endif %}
+        </div>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+
+    <div>
+      <div class="panel mb-3">
+        <div class="panel-head"><div class="panel-title">Groq personalisation</div></div>
+        <div class="panel-body">
+          {% if ai_ready %}
+          <p class="small text-muted">Generation uses the public company research, buyer type and product overlap. It will not invent contacts, certifications or relationships.</p>
+          <div class="mb-2">
+            <label class="form-label" for="toneSelect">Tone</label>
+            <select class="form-select form-select-sm" id="toneSelect">
+              <option value="standard">Standard professional</option>
+              <option value="concise">Concise</option>
+              <option value="technical">Technical</option>
+              <option value="formal">Formal</option>
+            </select>
+          </div>
+          <button class="btn btn-navy w-100 mb-2" id="generateEmailBtn" type="button">{{ icon('sparkles', 'me-1') }} {{ 'Generate email' if is_new else 'Regenerate email' }}</button>
+          <div class="fact-label mb-1">Rewrite</div>
+          <div class="rewrite-bar">
+            <button class="btn btn-xs btn-outline-navy" type="button" data-rewrite="shorter">Shorter</button>
+            <button class="btn btn-xs btn-outline-navy" type="button" data-rewrite="technical">More technical</button>
+            <button class="btn btn-xs btn-outline-navy" type="button" data-rewrite="professional">More professional</button>
+            <button class="btn btn-xs btn-outline-navy" type="button" data-rewrite="subject">New subject</button>
+          </div>
+          <div class="form-text mt-2">Rewrites are applied to the editor. Save the draft afterwards to keep them.</div>
+          {% else %}
+          <div class="callout warn">Groq is not configured. You can still write and save this email manually, but AI generation and rewriting are unavailable. <a href="{{ url_for('settings.index') }}#integrations">Add a Groq key</a>.</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head"><div class="panel-title">Send</div></div>
+        <div class="panel-body">
+          {% if is_new %}
+          <p class="small text-muted mb-0">Save the draft first. Sending becomes available on the saved draft after a mailbox connection test.</p>
+          {% elif draft.status == 'sent' %}
+          <div class="callout">This email was sent through {{ account.email_address if account else 'the connected mailbox' }}. Message ID: <span class="mono">{{ draft.provider_message_id or '—' }}</span></div>
+          <div class="divider"></div>
+          {% if ai_ready %}
+          <form method="post" action="{{ url_for('emails.followup_draft', draft_id=draft.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-navy w-100" type="submit">{{ icon('sparkles', 'me-1') }} Draft a follow-up with Groq</button>
+          </form>
+          <div class="form-text mt-2">Creates a separate draft. Nothing is sent without review and confirmation.</div>
+          {% else %}
+          <p class="small text-muted mb-0">Configure Groq to draft a follow-up from this sent email.</p>
+          {% endif %}
+          {% elif not account or account.last_test_status != 'ok' %}
+          <div class="callout warn mb-2">No active business mailbox. Sending is disabled until a connection test passes.</div>
+          <a class="btn btn-sm btn-outline-navy w-100" href="{{ url_for('settings.index') }}#email">Configure email</a>
+          {% else %}
+          <p class="small text-muted">The email will be sent from <strong>{{ account.email_address }}</strong>. You will see a final preview and must confirm explicitly.</p>
+          <button class="btn btn-blue w-100" type="button" data-bs-toggle="modal" data-bs-target="#sendModal" {% if not draft.to_email %}disabled{% endif %}>{{ icon('send', 'me-1') }} Review &amp; send</button>
+          {% if not draft.to_email %}<div class="form-text mt-2">Add a recipient and save before sending.</div>{% endif %}
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="panel mb-3">
+        <div class="panel-head">
+          <div class="panel-title">Company context</div>
+          <a class="panel-link" href="{{ url_for('companies.detail', company_id=company.id) }}">Profile →</a>
+        </div>
+        <div class="panel-body">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            {{ score_chip(company.lead_score, company.qualification) }}
+            {{ analysis_source_badge(company.analysis_source) }}
+          </div>
+          <dl class="kv" style="grid-template-columns: 92px 1fr">
+            <dt>Country</dt><dd>{{ company.country or '—' }}</dd>
+            <dt>Buyer type</dt><dd>{{ company.category or '—' }}</dd>
+            <dt>Products</dt><dd>{{ company.products or 'Not stated' }}</dd>
+          </dl>
+          {% if company.research_summary %}
+          <div class="divider"></div>
+          <div class="fact-label mb-1">Research summary</div>
+          <p class="small text-soft mb-0">{{ company.research_summary }}</p>
+          {% endif %}
+          {% if company.missing_info %}
+          <div class="divider"></div>
+          <div class="fact-label mb-1">Still unverified</div>
+          <ul class="reason-list">{% for item in company.missing_info[:4] %}<li>{{ item }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Delivery rules</div></div>
+        <div class="panel-body">
+          <p class="small text-muted mb-0">Sending requires two deliberate actions: opening the final preview and ticking the review confirmation. Bulk sending is not supported. A seven-day follow-up is scheduled automatically after a successful send.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if not is_new and draft.status != 'sent' and account and account.last_test_status == 'ok' %}
+<form id="sendForm" method="post" action="{{ url_for('emails.send', draft_id=draft.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="confirm" value="yes">
+  <input type="hidden" name="to_email" id="sendToInput" value="{{ draft.to_email or '' }}">
+  <input type="hidden" name="subject" id="sendSubjectInput" value="{{ draft.subject or '' }}">
+  <input type="hidden" name="body" id="sendBodyInput" value="{{ draft.body or '' }}">
+</form>
+<div class="modal fade" id="sendModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title fs-6">Final review before sending</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="small text-muted mb-1">To</div>
+        <div class="fw-650 mb-2" id="sendPreviewTo"></div>
+        <div class="small text-muted mb-1">Subject</div>
+        <div class="fw-650 mb-2" id="sendPreviewSubject"></div>
+        <div class="small text-muted mb-1">Body</div>
+        <pre class="email-body p-3 mb-0" style="white-space:pre-wrap;background:#f7f4ee;border-radius:9px" id="sendPreviewBody"></pre>
+        <div class="form-check mt-3">
+          <input class="form-check-input" type="checkbox" id="reviewedCheckbox" form="sendForm" name="reviewed">
+          <label class="form-check-label small" for="reviewedCheckbox">I have reviewed the recipient, subject and every factual claim in this email.</label>
+        </div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-sm btn-outline-navy" data-bs-dismiss="modal">Cancel</button>
+        <button type="submit" form="sendForm" class="btn btn-sm btn-blue" id="confirmSendBtn" disabled>{{ icon('send', 'me-1') }} Confirm send</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/email.js') }}"></script>
+{% endblock %}

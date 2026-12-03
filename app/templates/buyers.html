@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import status_pill %}
+{% block title %}Find Buyers{% endblock %}
+{% block page_title %}Find Buyers{% endblock %}
+{% block page_sub %}Live external search, public company research and transparent relevance scoring.{% endblock %}
+
+{% block content %}
+<div id="searchPanel" data-job-id="{{ job_id or '' }}">
+  <section class="search-hero mb-3">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+      <div>
+        <div class="eyebrow" style="color:#93a0b5">Natural-language buyer search</div>
+        <h2 class="mt-1">Describe the buyers you want to reach</h2>
+        <p>Every search queries external sources fresh. Nothing is filtered from the existing database.</p>
+      </div>
+      <span class="pill {{ 'green' if provider.configured else 'amber' }}">{{ provider.provider }} · {{ 'connected' if provider.configured else 'not configured' }}</span>
+    </div>
+
+    <form id="searchForm" class="search-box" autocomplete="off">
+      <input id="searchQuery" name="query" placeholder="e.g. Find stainless steel fastener importers in Germany" maxlength="400">
+      <button id="searchButton" class="btn btn-navy" type="submit">{{ icon('search', 'me-1') }} Search buyers</button>
+    </form>
+    <div class="example-chips">
+      {% for example in examples %}
+      <button type="button" class="example-chip" data-query="{{ example }}">{{ example }}</button>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="panel mb-3">
+    <div class="panel-body py-3">
+      <div class="d-flex flex-wrap align-items-baseline gap-2 mb-2">
+        <div class="fact-label">Or search by filters</div>
+        <div class="small text-muted">Choose any combination. Leave the text box empty if you prefer filters only.</div>
+      </div>
+      <div class="filter-grid">
+        <div>
+          <label class="form-label" for="filterCountry">Country</label>
+          <select class="form-select form-select-sm" id="filterCountry">
+            <option value="">Any target market</option>
+            {% for country in countries %}<option value="{{ country }}">{{ country }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterCategory">Buyer category</label>
+          <select class="form-select form-select-sm" id="filterCategory">
+            <option value="">Any buyer category</option>
+            {% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterProduct">Fastener product</label>
+          <select class="form-select form-select-sm" id="filterProduct">
+            <option value="">Any fastener product</option>
+            {% for product in product_categories %}<option value="{{ product }}">{{ product }}</option>{% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="form-label" for="filterCount">Number of companies</label>
+          <input class="form-control form-control-sm" id="filterCount" type="number" min="1" max="20" value="{{ default_company_count }}">
+        </div>
+        <div class="filter-keywords">
+          <label class="form-label" for="filterKeywords">Keywords</label>
+          <input class="form-control form-control-sm" id="filterKeywords" maxlength="300" placeholder="e.g. DIN 933, A2 stainless steel, M8, washers">
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <button class="btn btn-sm btn-navy" id="filterSearchButton" type="button">{{ icon('search', 'me-1') }} Search with filters</button>
+          <button class="btn btn-sm btn-quiet" id="clearFiltersButton" type="button">Clear</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  {% if not provider.configured %}
+  <div class="alert alert-warning d-flex align-items-center gap-2">
+    <div><strong>Search provider not configured.</strong> Set SEARCH_API_KEY and SEARCH_PROVIDER in the server configuration. Searches are disabled until then — no leads are invented to fill the page.</div>
+    <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#search">Configure search</a>
+  </div>
+  {% endif %}
+  {% if not groq_ready %}
+  <div class="alert alert-info d-flex align-items-center gap-2">
+    <div><strong>Groq is not configured.</strong> Search and public website research still work, but qualification uses a transparent heuristic pre-screen instead of AI, and personalised email generation is unavailable.</div>
+    <a class="btn btn-sm btn-outline-navy ms-auto" href="{{ url_for('settings.index') }}#integrations">Add Groq key</a>
+  </div>
+  {% endif %}
+
+  <div class="panel mb-3 d-none" id="jobPanel">
+    <div class="panel-head">
+      <div class="flex-grow-1">
+        <div class="panel-title" id="jobStatusText">Search</div>
+        <div class="panel-sub">Public search results are fetched first, then Groq assesses relevance. AI never invents search results.</div>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="d-flex flex-wrap gap-2 mb-2" id="jobCounters"></div>
+      <div class="d-flex flex-wrap gap-2 mb-2" id="jobInterpreted"></div>
+      <div id="jobError" class="d-none"></div>
+      <div id="resultsList" class="mt-2"></div>
+    </div>
+  </div>
+
+  <div class="row g-3">
+    <div class="col-xl-8">
+      <div class="panel">
+        <div class="panel-head">
+          <div class="panel-title">Recent searches</div>
+          <span class="panel-sub ms-auto">Source errors are logged for each run</span>
+        </div>
+        <div class="panel-body tight">
+          {% if jobs %}
+          <div class="table-wrap">
+            <table class="table-clean">
+              <thead><tr><th>Request</th><th>Type</th><th>Status</th><th>New</th><th>When</th><th></th></tr></thead>
+              <tbody>
+                {% for job in jobs %}
+                <tr>
+                  <td style="max-width:320px">
+                    <div class="fw-650 text-ink">{{ job.query_text|truncate(70) }}</div>
+                    {% if job.error %}<div class="small text-muted">{{ job.error|truncate(80) }}</div>{% endif %}
+                  </td>
+                  <td><span class="pill outline">{{ job.kind|title }}</span></td>
+                  <td>
+                    <span class="pill {{ 'green' if job.status == 'completed' else ('red' if job.status == 'failed' else 'amber') }}">{{ job.status|title }}</span>
+                  </td>
+                  <td class="fw-650">{{ job.new_companies or 0 }}</td>
+                  <td class="small text-muted">{{ job.created_at.strftime('%d %b %H:%M') }}</td>
+                  <td class="text-end"><a class="btn btn-xs btn-outline-navy" href="{{ url_for('buyers.index', job=job.id) }}">View</a></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="empty py-4">
+            <p class="mb-0">No searches yet. Use the search box above to run the first live buyer search.</p>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="col-xl-4">
+      <div class="panel mb-3">
+        <div class="panel-head"><div class="panel-title">How this search works</div></div>
+        <div class="panel-body">
+          <ol class="small text-soft ps-3 mb-0" style="line-height:1.7">
+            <li>Free-text requests are interpreted by Groq. Structured filters are used directly.</li>
+            <li>The configured search provider returns fresh public web results.</li>
+            <li>Company websites are read only when robots.txt allows it.</li>
+            <li>Public emails, phones and product evidence are extracted.</li>
+            <li>Groq scores each company 0–100 and explains the score.</li>
+            <li>Qualified companies are saved; duplicates are skipped by domain.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head"><div class="panel-title">Discovery defaults</div></div>
+        <div class="panel-body">
+          <div class="fact-label mb-1">Target markets</div>
+          <div class="d-flex flex-wrap gap-1 mb-3">
+            {% for country in settings.countries() %}<span class="pill">{{ country }}</span>{% endfor %}
+          </div>
+          <div class="fact-label mb-1">Product keywords</div>
+          <div class="d-flex flex-wrap gap-1">
+            {% for keyword in settings.keywords()[:6] %}<span class="pill outline">{{ keyword }}</span>{% endfor %}
+          </div>
+          <div class="divider"></div>
+          <div class="d-flex justify-content-between small text-muted">
+            <span>Daily discovery</span>
+            <span class="fw-650 {{ 'text-ink' if settings.daily_enabled }}">{{ 'On · ' ~ settings.daily_time if settings.daily_enabled else 'Off' }}</span>
+          </div>
+          <a class="link-quiet d-inline-block mt-2" href="{{ url_for('settings.index') }}#discovery">Edit discovery settings →</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/buyers.js') }}"></script>
+{% endblock %}

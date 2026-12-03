@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import score_chip, status_pill, empty_state, render_pagination %}
+{% block title %}Companies{% endblock %}
+{% block page_title %}Companies{% endblock %}
+{% block page_sub %}Qualified companies saved from live searches, with public research and transparent scoring.{% endblock %}
+
+{% block content %}
+<div class="panel mb-3">
+  <div class="panel-body py-3">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-lg-4">
+        <label class="form-label" for="q">Search</label>
+        <input class="form-control" id="q" name="q" value="{{ filters.q }}" placeholder="Company, domain, product…">
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="country">Country</label>
+        <select class="form-select" id="country" name="country">
+          <option value="">All countries</option>
+          {% for country in countries %}
+          <option value="{{ country }}" {{ 'selected' if filters.country == country }}>{{ country }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="status">Pipeline stage</label>
+        <select class="form-select" id="status" name="status">
+          <option value="">Any stage</option>
+          {% for value, label in statuses %}
+          <option value="{{ value }}" {{ 'selected' if filters.status == value }}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-1">
+        <label class="form-label" for="min_score">Min score</label>
+        <select class="form-select" id="min_score" name="min_score">
+          {% for value in [0, 35, 55, 75] %}
+          <option value="{{ value }}" {{ 'selected' if filters.min_score == value }}>{{ value if value else 'Any' }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-lg-2">
+        <label class="form-label" for="sort">Sort</label>
+        <select class="form-select" id="sort" name="sort">
+          <option value="score" {{ 'selected' if filters.sort == 'score' }}>Score</option>
+          <option value="recent" {{ 'selected' if filters.sort == 'recent' }}>Recently discovered</option>
+          <option value="name" {{ 'selected' if filters.sort == 'name' }}>Name</option>
+        </select>
+      </div>
+      <div class="col-lg-1 d-grid">
+        <button class="btn btn-navy" type="submit">Filter</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="panel-head">
+    <div class="panel-title">{{ pager.total }} saved compan{{ 'y' if pager.total == 1 else 'ies' }}</div>
+    <a class="panel-link" href="{{ url_for('buyers.index') }}">{{ icon('search', 'me-1') }} Find more buyers</a>
+  </div>
+  <div class="panel-body tight">
+    {% if companies %}
+    <div class="table-wrap">
+      <table class="table-clean">
+        <thead>
+          <tr>
+            <th>Company</th>
+            <th class="d-none d-md-table-cell">Market</th>
+            <th class="d-none d-lg-table-cell">Buyer type</th>
+            <th>Score</th>
+            <th class="d-none d-md-table-cell">Stage</th>
+            <th class="d-none d-lg-table-cell">Discovered</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for company in companies %}
+          <tr>
+            <td>
+              <a class="fw-650 text-ink" href="{{ url_for('companies.detail', company_id=company.id) }}">{{ company.name }}</a>
+              <div class="small text-muted">{{ company.normalized_domain or company.website or 'no website' }}</div>
+            </td>
+            <td class="d-none d-md-table-cell text-soft">{{ company.country or '—' }}{% if company.city %}<div class="small text-muted">{{ company.city }}</div>{% endif %}</td>
+            <td class="d-none d-lg-table-cell text-soft">{{ company.category or '—' }}</td>
+            <td>{{ score_chip(company.lead_score, company.qualification) }}</td>
+            <td class="d-none d-md-table-cell">
+              {% if company.lead %}{{ status_pill(company.lead.status, company.lead.status_label) }}{% else %}<span class="pill outline">No lead</span>{% endif %}
+            </td>
+            <td class="d-none d-lg-table-cell small text-muted">{{ company.discovered_at.strftime('%d %b %Y') }}</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-xs btn-outline-navy" href="{{ url_for('companies.detail', company_id=company.id) }}">Open</a>
+              <a class="btn btn-xs btn-navy" href="{{ url_for('emails.new', company_id=company.id) }}">Email</a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ render_pagination(pager, 'companies.index') }}
+    {% else %}
+    {% set filtered = filters.q or filters.country or filters.status or filters.min_score %}
+    {{ empty_state('No companies match these filters' if filtered else 'No companies saved yet', 'Change the filters, or run a live buyer search to discover companies from public sources.' if filtered else 'Run a live buyer search. Companies are saved only after public research and relevance scoring.', url_for('buyers.index'), 'Find buyers', 'building') }}
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

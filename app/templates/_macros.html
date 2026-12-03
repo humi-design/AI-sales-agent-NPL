@@ -1,0 +1,66 @@
+{% from "_icons.html" import icon %}
+
+{% macro score_chip(score, qualification=None) -%}
+{% set s = score or 0 %}
+{% set cls = 'score-high' if s >= 75 else ('score-medium' if s >= 55 else ('score-low' if s >= 35 else 'score-none')) %}
+<span class="score-chip {{ cls }}" title="{{ qualification or 'Lead score' }}">{{ s }}<span class="max">/100</span></span>
+{%- endmacro %}
+
+{% macro status_pill(status, label=None) -%}
+{% set colors = {
+  'new': 'blue', 'researched': 'blue', 'contact_identified': 'blue', 'draft_ready': 'amber',
+  'contacted': 'amber', 'replied': 'green', 'supplier_qualification': 'blue',
+  'rfq_received': 'green', 'quotation_sent': 'green', 'negotiation': 'amber',
+  'po_received': 'green', 'repeat_buyer': 'green', 'not_a_fit': 'outline', 'opted_out': 'red'
+} %}
+<span class="pill {{ colors.get(status, 'outline') }}">{{ label or status|replace('_', ' ')|title }}</span>
+{%- endmacro %}
+
+{% macro integration_badge(item) -%}
+{% if item.connected %}
+<span class="status-badge ok">Connected</span>
+{% elif item.configured %}
+<span class="status-badge pending">Configured · test required</span>
+{% else %}
+<span class="status-badge pending">Not configured</span>
+{% endif %}
+{%- endmacro %}
+
+{% macro empty_state(title, text, action_url=None, action_label=None, icon_name='inbox') -%}
+<div class="empty dashed">
+  <div class="empty-icon">{{ icon(icon_name) }}</div>
+  <h3>{{ title }}</h3>
+  <p>{{ text }}</p>
+  {% if action_url and action_label %}
+  <a class="btn btn-sm btn-navy" href="{{ action_url }}">{{ action_label }}</a>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro render_pagination(p, endpoint) -%}
+{% if p.pages > 1 %}
+{% set args = request.args.to_dict() %}
+{% set _ = args.pop('page', None) %}
+<nav class="d-flex align-items-center justify-content-between mt-3">
+  <span class="text-muted small">{{ p.total }} record{{ '' if p.total == 1 else 's' }} · page {{ p.page }} of {{ p.pages }}</span>
+  <ul class="pagination pagination-sm mb-0">
+    <li class="page-item {{ 'disabled' if p.page <= 1 }}">
+      <a class="page-link" href="{{ url_for(endpoint, page=p.page - 1, **args) }}">Previous</a>
+    </li>
+    <li class="page-item {{ 'disabled' if p.page >= p.pages }}">
+      <a class="page-link" href="{{ url_for(endpoint, page=p.page + 1, **args) }}">Next</a>
+    </li>
+  </ul>
+</nav>
+{% endif %}
+{%- endmacro %}
+
+{% macro analysis_source_badge(source) -%}
+{% if source == 'groq' %}
+<span class="pill blue">Groq assessment</span>
+{% elif source == 'heuristic' %}
+<span class="pill amber">Heuristic pre-screen · AI not used</span>
+{% else %}
+<span class="pill outline">Not assessed</span>
+{% endif %}
+{%- endmacro %}

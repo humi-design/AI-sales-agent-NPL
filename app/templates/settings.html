@@ -1,0 +1,299 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_macros.html" import integration_badge %}
+{% block title %}Settings{% endblock %}
+{% block page_title %}Server configuration{% endblock %}
+{% block page_sub %}Credentials are read from the server environment or a private configuration file. They are never entered or displayed in the dashboard.{% endblock %}
+
+{% block content %}
+{% set integration_meta = {
+  'groq': ('Groq AI', 'Qualification, research summaries and personalised emails'),
+  'search': ('Search provider', 'External buyer discovery'),
+  'telegram': ('Telegram assistant', 'Mobile search, drafts and two-step sending'),
+  'email': ('Business email', 'Sending, mailbox drafts and replies')
+} %}
+
+<div class="callout mb-3">
+  <strong>Server-side credentials only.</strong>
+  This page shows presence and connection status. It never shows API keys, tokens, passwords or partial values.
+  Configure the variables listed below in the cPanel environment or in a private file outside
+  <span class="mono">public_html</span>, then restart the application.
+</div>
+
+<div class="row g-3 mb-3" id="integrations">
+  {% for key, item in integrations.items() %}
+  <div class="col-md-6 col-xl-3">
+    <div class="panel h-100">
+      <div class="panel-body">
+        <div class="d-flex align-items-center gap-2 mb-1">
+          <div class="fw-650 small">{{ integration_meta.get(key, (item.label, ''))[0] }}</div>
+          {{ integration_badge(item) }}
+        </div>
+        <div class="small text-muted mb-2">{{ integration_meta.get(key, ('', item.label))[1] }}</div>
+        <div class="small text-soft text-break mb-2">{{ item.detail }}</div>
+        <div class="small text-muted mb-2">
+          {% if item.last_success_at %}
+          Last successful test: {{ item.last_success_at.strftime('%d %b %Y · %H:%M') }} UTC
+          {% elif item.last_attempt_at %}
+          Last test failed: {{ item.last_attempt_at.strftime('%d %b %Y · %H:%M') }} UTC
+          {% else %}
+          Not tested yet.
+          {% endif %}
+        </div>
+        {% if item.last_message %}<div class="small text-muted mb-2">{{ item.last_message }}</div>{% endif %}
+        <button class="btn btn-xs btn-outline-navy" type="button" data-test="{{ key }}">Test connection</button>
+        <div class="alert alert-info small mt-2 mb-0 py-2 d-none" id="testResult-{{ key }}"></div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="row g-3">
+  <div class="col-xl-7">
+    <div class="panel mb-3" id="config">
+      <div class="panel-head">
+        <div class="panel-title">Required server configuration</div>
+        <span class="panel-sub ms-auto">Values are never rendered</span>
+      </div>
+      <div class="panel-body">
+        <div class="table-wrap">
+          <table class="table-clean">
+            <thead>
+              <tr><th>Variable</th><th>Status</th><th>Source</th></tr>
+            </thead>
+            <tbody>
+              {% for group, rows in config_status|groupby('group') %}
+              <tr><td colspan="3" class="fact-label pt-3">{{ group }}</td></tr>
+              {% for item in rows %}
+              <tr>
+                <td class="mono small">{{ item.name }}</td>
+                <td>
+                  {% if item.present %}
+                  <span class="pill green">Present</span>
+                  {% elif item.required %}
+                  <span class="pill red">Missing</span>
+                  {% else %}
+                  <span class="pill outline">Optional</span>
+                  {% endif %}
+                </td>
+                <td class="small text-muted">{{ item.source }}</td>
+              </tr>
+              {% endfor %}
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="callout mt-3 mb-0">
+          <strong>How to configure:</strong> use cPanel environment variables where supported, or place the values in
+          <span class="mono">NIRMAL_SECRETS_FILE</span> outside <span class="mono">public_html</span> with permissions
+          <span class="mono">600</span>. Set <span class="mono">ADMIN_PASSWORD_HASH</span> to a Werkzeug hash, never a
+          plaintext dashboard password. Restart Passenger after changing the configuration.
+        </div>
+      </div>
+    </div>
+
+    <div class="panel mb-3" id="discovery">
+      <div class="panel-head">
+        <div class="panel-title">Daily discovery</div>
+        <span class="pill {{ 'green' if settings.daily_enabled else 'outline' }} ms-auto">{{ 'Enabled' if settings.daily_enabled else 'Disabled' }}</span>
+      </div>
+      <div class="panel-body">
+        <form method="post" action="{{ url_for('settings.save_general') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <div class="row g-2">
+            <div class="col-md-3">
+              <label class="form-label" for="daily_time">Run at</label>
+              <input class="form-control" id="daily_time" name="daily_time" type="time" value="{{ settings.daily_time }}" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label" for="timezone">Timezone</label>
+              <input class="form-control" id="timezone" name="timezone" value="{{ settings.timezone }}" placeholder="Asia/Kolkata">
+            </div>
+            <div class="col-md-5">
+              <label class="form-label">Search provider</label>
+              <div class="form-control-plaintext small">
+                {{ integrations.search.detail }}
+                <span class="text-muted">· set by SEARCH_PROVIDER</span>
+              </div>
+            </div>
+            <div class="col-12">
+              <div class="form-check form-switch mt-1">
+                <input class="form-check-input" type="checkbox" role="switch" id="daily_enabled" name="daily_enabled" {{ 'checked' if settings.daily_enabled }}>
+                <label class="form-check-label" for="daily_enabled">Run automatic buyer discovery every day</label>
+              </div>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="max_new_per_day">Maximum new companies per day</label>
+              <input class="form-control" id="max_new_per_day" name="max_new_per_day" type="number" min="1" max="50" value="{{ settings.max_new_per_day }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="max_results_per_query">Search results per query</label>
+              <input class="form-control" id="max_results_per_query" name="max_results_per_query" type="number" min="2" max="10" value="{{ settings.max_results_per_query }}">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="countries_text">Target countries (one per line)</label>
+              <textarea class="form-control" id="countries_text" name="countries_text" rows="4">{{ settings.countries()|join('\n') }}</textarea>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label" for="buyer_categories">Buyer categories (one per line)</label>
+              <textarea class="form-control" id="buyer_categories" name="buyer_categories" rows="4">{{ settings.categories()|join('\n') }}</textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label" for="product_keywords">Product search keywords (one per line)</label>
+              <textarea class="form-control" id="product_keywords" name="product_keywords" rows="4">{{ settings.keywords()|join('\n') }}</textarea>
+              <div class="form-text">Rotated across target countries each day so discovery does not repeat the same queries.</div>
+            </div>
+          </div>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <button class="btn btn-navy" type="submit">Save discovery settings</button>
+          </div>
+        </form>
+        <div class="divider"></div>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <div class="small text-muted">
+            Scheduler:
+            <strong>{{ 'running' if scheduler.running else 'not running' }}</strong>
+            {% if settings.last_daily_run_at %}· last run {{ settings.last_daily_run_at.strftime('%d %b %Y · %H:%M') }} UTC{% endif %}
+          </div>
+          <form method="post" action="{{ url_for('settings.run_now') }}" class="ms-auto" data-confirm="Run daily discovery now in the background? This performs live external searches." data-confirm-title="Run daily discovery" data-confirm-label="Run now">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="btn btn-sm btn-outline-navy" type="submit">{{ icon('refresh', 'me-1') }} Run daily discovery now</button>
+          </form>
+        </div>
+        {% if scheduler.jobs %}
+        <div class="mt-2 d-flex flex-wrap gap-2">
+          {% for job in scheduler.jobs %}
+          <span class="pill outline">{{ job.id|replace('_', ' ') }} · next {{ job.next_run or '—' }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="panel mb-3" id="email">
+      <div class="panel-head">
+        <div class="panel-title">Business email</div>
+        {{ integration_badge(integrations.email) }}
+      </div>
+      <div class="panel-body">
+        <div class="callout mb-3">
+          The mailbox is configured only on the server with <span class="mono">EMAIL_HOST</span>,
+          <span class="mono">EMAIL_PORT</span>, <span class="mono">EMAIL_USERNAME</span>,
+          <span class="mono">EMAIL_PASSWORD</span> and <span class="mono">EMAIL_USE_TLS</span>.
+          Optional overrides: <span class="mono">EMAIL_ADDRESS</span>, <span class="mono">EMAIL_DISPLAY_NAME</span>,
+          <span class="mono">EMAIL_IMAP_HOST</span>, <span class="mono">EMAIL_IMAP_PORT</span>,
+          <span class="mono">EMAIL_SMTP_HOST</span>, <span class="mono">EMAIL_SMTP_PORT</span>.
+          Use an app password where the provider requires one. The password is never stored in the database or shown here.
+        </div>
+        {% if account %}
+        <dl class="kv" style="grid-template-columns: 150px 1fr">
+          <dt>Mailbox</dt><dd>{{ account.email_address }}</dd>
+          <dt>Servers</dt><dd class="mono small">IMAP {{ account.imap_host }}:{{ account.imap_port }} · SMTP {{ account.smtp_host }}:{{ account.smtp_port }}</dd>
+          <dt>Last test</dt><dd>{{ account.last_tested_at.strftime('%d %b %Y · %H:%M') if account.last_tested_at else 'never' }} UTC · {{ account.last_test_status or 'unknown' }}</dd>
+        </dl>
+        {% else %}
+        <p class="small text-muted mb-0">No mailbox configuration was found on the server.</p>
+        {% endif %}
+        <div class="d-flex flex-wrap gap-2 mt-3">
+          <button class="btn btn-outline-navy" type="button" data-test="email">Test connection</button>
+        </div>
+        <div class="alert alert-info small mt-3 mb-0 py-2 d-none" id="testResult-email"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-xl-5">
+    <div class="panel mb-3" id="telegram">
+      <div class="panel-head">
+        <div class="panel-title">Telegram assistant</div>
+        {{ integration_badge(integrations.telegram) }}
+      </div>
+      <div class="panel-body">
+        <ol class="small text-soft ps-3 mb-3" style="line-height:1.7">
+          <li>Create a bot with <strong>@BotFather</strong> in Telegram.</li>
+          <li>Set <span class="mono">TELEGRAM_BOT_TOKEN</span> and your numeric Telegram user ID in
+            <span class="mono">TELEGRAM_ALLOWED_USER_IDS</span> on the server.</li>
+          <li>Open the bot and press <strong>/start</strong> once. A bot cannot message a user who has not started it.</li>
+        </ol>
+        <div class="callout mb-3">
+          Only numeric IDs in <span class="mono">TELEGRAM_ALLOWED_USER_IDS</span> may use the bot.
+          The token is never returned by the API or written to logs.
+        </div>
+        <button class="btn btn-outline-navy" type="button" data-test="telegram">Test bot</button>
+        <div class="alert alert-info small mt-3 mb-0 py-2 d-none" id="testResult-telegram"></div>
+        <div class="divider"></div>
+        <div class="fact-label mb-1">Commands</div>
+        <div class="small text-soft" style="line-height:1.9">
+          <span class="mono">/find Germany stainless importers</span> · live search<br>
+          <span class="mono">/leads</span> · new buyers · <span class="mono">/today</span> · today's summary<br>
+          <span class="mono">/drafts</span> · <span class="mono">/draft 12</span> · <span class="mono">/rewrite 12</span><br>
+          <span class="mono">/edit 12 subject ...</span> · <span class="mono">/edit 12 body ...</span><br>
+          <span class="mono">/followups</span> · due reminders · <span class="mono">/rfq</span> · RFQ stage<br>
+          Draft sending is two-stage: Approve, then Confirm send.
+        </div>
+      </div>
+    </div>
+
+    <div class="panel mb-3" id="security">
+      <div class="panel-head"><div class="panel-title">Security</div></div>
+      <div class="panel-body">
+        <ul class="small text-muted ps-3 mb-0" style="line-height:1.8">
+          <li>Administrator login is configured server-side with <span class="mono">ADMIN_PASSWORD_HASH</span> (preferred) or <span class="mono">ADMIN_PASSWORD</span>. There is no default password and no password field in this dashboard.</li>
+          <li>Sessions are HttpOnly and SameSite=Lax, expire after 12 hours, and are cleared on login and logout.</li>
+          <li>CSRF protection, login throttling and rate limits apply to sensitive operations.</li>
+          <li>Website research accepts public HTTP/HTTPS destinations only; private IPs, localhost, cloud metadata endpoints and unsafe redirects are blocked.</li>
+          <li>No credential is sent to browser JavaScript, stored in browser storage, or written to application logs.</li>
+          <li>Email sending always requires an explicit review and confirmation.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="panel" id="system">
+      <div class="panel-head"><div class="panel-title">System status</div></div>
+      <div class="panel-body">
+        <dl class="kv" style="grid-template-columns: 130px 1fr">
+          <dt>Scheduler</dt><dd>{{ 'Running' if scheduler.running else 'Not running' }}</dd>
+          <dt>Database</dt><dd>Connected · path hidden</dd>
+          <dt>Private config</dt><dd>{{ 'Loaded from server file' if config.PRIVATE_CONFIG_LOADED else 'No private file found; using server environment or local .env' }}</dd>
+          <dt>Search</dt><dd>{{ integrations.search.detail }}</dd>
+          <dt>Groq</dt><dd>{{ integrations.groq.detail }}</dd>
+        </dl>
+        <div class="divider"></div>
+        <div class="fact-label mb-2">Recent search runs</div>
+        {% if jobs %}
+        <ul class="list-clean">
+          {% for job in jobs %}
+          <li>
+            <div class="d-flex align-items-center gap-2">
+              <span class="pill {{ 'green' if job.status == 'completed' else ('red' if job.status == 'failed' else 'amber') }}">{{ job.status }}</span>
+              <span class="small fw-650 flex-grow-1">{{ job.query_text|truncate(34) }}</span>
+              <span class="small text-muted">{{ job.created_at.strftime('%d %b %H:%M') }}</span>
+            </div>
+            {% if job.error %}<div class="small text-muted">{{ job.error|truncate(110) }}</div>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="small text-muted mb-0">No search runs yet.</p>
+        {% endif %}
+        <div class="divider"></div>
+        <div class="fact-label mb-2">Recent source errors</div>
+        {% if errors %}
+        <ul class="small text-muted ps-3 mb-0">
+          {% for error in errors %}
+          <li>{{ error.error|truncate(100) }} <span class="text-soft">· {{ error.fetched_at.strftime('%d %b %H:%M') }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="small text-muted mb-0">No source errors recorded.</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+{% endblock %}
