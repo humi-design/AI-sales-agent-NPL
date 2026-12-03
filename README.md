@@ -29,15 +29,49 @@ configuration file outside the public web root.
 | Area | Behaviour |
 | --- | --- |
 | Home | Friendly greeting, four primary actions (find buyers, review companies, write emails, view sales activity), pending tasks and recent activity from the live database. |
-| Find Buyers | Natural-language search plus structured filters for country, buyer category, fastener product, keywords and number of companies. Groq interprets free text; filters create deterministic search parameters. Results are always fresh external searches, never filters over the local database. |
+| Find Buyers | Natural-language search plus structured filters for country, buyer category, fastener product, keywords and number of companies. Groq interprets free text; filters create deterministic search parameters. Results are always fresh external searches, never filters over the local database. Live stages, counters, current query/company, cancellable runs and a full Search Activity trail are shown while the job runs and after a page refresh. |
 | Daily discovery | APScheduler job at a configurable time and timezone. Rotates countries and product keywords, deduplicates by normalised domain and name/country, saves qualified companies and sends a Telegram summary. |
-| Company intelligence | Public facts are kept separate from AI assessment. Shows source URLs, discovery and research dates, public contact details, potential purchasing requirements, product compatibility with Nirmal, score reasons, missing information and the recommended next action. |
+| Company intelligence | Public facts are kept separate from AI assessment. Shows source URLs, discovery and research dates, public contact details, potential purchasing requirements, product compatibility with Nirmal, score reasons, missing information, recommended next action, country-verification evidence and buyer-status reasoning. |
 | Lead scoring | Transparent 100-point rubric: product relevance 30, buyer/distributor relevance 25, geography 15, purchasing evidence 15, contact availability 10, information quality 5. A heuristic pre-screen is labelled when Groq is absent. |
 | Email workspace | Groq-personalised drafts, regenerate, shorter/more technical/more formal rewrites, new subject, recipient/subject/body editing, local drafts, optional IMAP Drafts save, sent tracking, reply import, AI reply classification, AI follow-up drafting and follow-ups. |
 | Email sending | Two explicit web steps: review and confirm. Telegram uses a separate approve step and a short-lived confirm nonce. There is no bulk sending. |
 | Sales pipeline | New, Researched, Contact Identified, Draft Ready, Contacted, Replied, Supplier Qualification, RFQ Received, Quotation Sent, Negotiation, PO Received, Repeat Buyer, Not a Fit, Opted Out. |
 | Telegram | Authorised numeric IDs only. Search, leads, drafts, rewrite, draft subject/body editing, reply notifications, today, follow-ups, RFQ and two-stage draft approval/sending against the same Flask database. |
 | Settings | Read-only integration diagnostics: configured/connected state, last successful test, safe error text and a table showing which required variables exist. No credential inputs. |
+
+## Universal lead discovery and live progress
+
+The discovery pipeline is country-independent. `app/services/country_profiles.py`
+contains native-language fastener terms and address/phone evidence for the main target
+markets and falls back to English plus generic postal-code evidence for any other
+country. Search queries are generated in the target country's primary business language
+first, then supplemented with English. Tavily requests use advanced search and pass the
+target country when available.
+
+Search results are classified before any website is researched. Directories
+(Europages, Kompass, ThomasNet and similar) are followed only to extract individual
+company websites. Import/export data platforms (Volza, ImportGenius, Export Genius and
+similar), marketplaces, industry media and standards bodies are recorded as sources but
+never saved as companies. This prevents directory and data-platform pollution in the
+verified-lead list.
+
+Country verification is deterministic, not an AI guess. A company is verified only when
+there is target-country evidence in the domain, a postal address, a phone country code
+or a legal form, and no conflicting foreign evidence. A `.de` domain alone is not enough.
+Indian exporters advertising to German buyers are marked `foreign`, not `verified`.
+Unverified companies remain visible in the search result with an explanation but are
+excluded from the dashboard, the Companies default list and the manual save path.
+
+Buyer qualification separately classifies confirmed buyers, potential buyers,
+manufacturers, not-a-buyer sources and unverified companies. A manufacturer is not
+treated as a buyer merely because it uses fasteners.
+
+The Find Buyers page shows real backend progress: stage statuses, completed/remaining
+stages, queries, raw results, directories, data platforms, company websites, researched
+companies, verified locations, qualified buyers, duplicates, the current query/company
+and a timestamped Search Activity trail. `?job=<id>` restores the panel after refresh,
+and Cancel requests cooperative cancellation. No fake counters or estimated percentages
+are used.
 
 ## Security architecture
 
@@ -95,6 +129,8 @@ configuration file outside the public web root.
   or returned, and every email send needs Approve and then Confirm send.
 
 ## Quick start
+
+Python 3.9 or newer is supported. Python 3.10+ is recommended for new installs.
 
 ```bash
 python3 -m venv .venv
@@ -376,12 +412,14 @@ calls. It covers:
 - email generation guards, confirmation-before-send, mailbox configuration from
   environment variables and safe failure messages
 - Telegram authorisation and the two-stage approval/send flow
+- country detection, native-language query generation, source classification,
+  deterministic country verification, buyer qualification and live progress events;
 - discovery helpers, domain normalisation, structured buyer filters and per-search
   company limits
 - company research fields for potential purchasing requirements and product compatibility
 - reply classification persistence and safe Telegram reply notifications
 
-The suite passes with **68 tests**.
+The suite passes with **83 tests**.
 
 ### Manual acceptance checks
 
@@ -433,6 +471,11 @@ app/services/email_generation.py  Groq email generation and rewrites
 app/services/email_service.py  IMAP/SMTP mailbox operations
 app/services/groq_client.py    Groq-only LLM client
 app/services/search_provider.py  Tavily and Brave adapters
+app/services/country_profiles.py  native-language terms and country evidence
+app/services/source_classifier.py directory/data-platform/marketplace filtering
+app/services/verification.py     deterministic target-country verification
+app/services/qualification.py    buyer-status classification
+app/services/search_progress.py  persisted stages, counters and activity events
 app/services/settings_service.py env-only status and integration checks
 app/services/telegram_bot.py   authorised Telegram bot and two-stage sending
 app/services/url_guard.py      SSRF and safe-URL checks
@@ -440,7 +483,7 @@ app/services/website.py        robots-aware public website research
 app/services/scheduler_service.py  APScheduler daily job
 app/templates/                 Bootstrap 5/Jinja UI
 app/static/                    CSS, JS and vendored Bootstrap
-tests/                         pytest suite (68 tests)
+tests/                         pytest suite (83 tests)
 ```
 
 ## Troubleshooting

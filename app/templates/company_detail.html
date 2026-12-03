@@ -16,6 +16,8 @@
             {{ score_chip(company.lead_score, company.qualification) }}
             {% if company.qualification %}<span class="pill {{ 'green' if company.qualification == 'High' else ('blue' if company.qualification == 'Medium' else 'amber') }}">{{ company.qualification }} fit</span>{% endif %}
             {{ analysis_source_badge(company.analysis_source) }}
+            <span class="pill {{ 'green' if company.verification_status == 'verified' else ('amber' if company.verification_status == 'unverified' else 'red') }}">{{ (company.verification_status or 'unverified')|replace('_', ' ')|title }}</span>
+            <span class="pill outline">{{ (company.buyer_status or 'unverified')|replace('_', ' ')|title if company.buyer_status else 'Buyer unverified' }}</span>
             <span class="pill {{ 'green' if company.status == 'saved' else ('red' if company.status == 'rejected' else 'outline') }}">Review: {{ company.status }}</span>
           </div>
           <div class="text-muted small">
@@ -62,6 +64,12 @@
             <dd>{% if website %}<a href="{{ website }}" target="_blank" rel="noopener noreferrer">{{ website }}</a>{% else %}—{% endif %}</dd>
             <dt>Country / city</dt>
             <dd>{{ company.country or 'Not confirmed' }}{% if company.city %} · {{ company.city }}{% endif %}</dd>
+            <dt>Country verification</dt>
+            <dd>{{ (company.verification_status or 'unverified')|replace('_', ' ')|title }}
+              {% if company.country_evidence %}<div class="small text-muted">{{ company.country_evidence|join('; ') }}</div>{% endif %}
+            </dd>
+            <dt>Buyer status</dt>
+            <dd>{{ (company.buyer_status or 'unverified')|replace('_', ' ')|title if company.buyer_status else 'Unverified' }}</dd>
             <dt>Buyer type</dt>
             <dd>{{ company.category or 'Not classified' }}</dd>
             <dt>Products mentioned</dt>

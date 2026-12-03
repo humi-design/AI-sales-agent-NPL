@@ -1,3 +1,4 @@
+from __future__ import annotations
 import re
 import time
 
@@ -14,6 +15,30 @@ from .settings_service import (
 
 REQUEST_TIMEOUT = 30
 _LAST_CALL = {"at": 0.0}
+BRAVE_COUNTRY_CODES = {
+    "Argentina": "AR", "Australia": "AU", "Austria": "AT", "Belgium": "BE",
+    "Brazil": "BR", "Canada": "CA", "Chile": "CL", "China": "CN",
+    "Colombia": "CO", "Czechia": "CZ", "Denmark": "DK", "Finland": "FI",
+    "France": "FR", "Germany": "DE", "Greece": "GR", "Hungary": "HU",
+    "India": "IN", "Indonesia": "ID", "Ireland": "IE", "Israel": "IL",
+    "Italy": "IT", "Japan": "JP", "Malaysia": "MY", "Mexico": "MX",
+    "Netherlands": "NL", "New Zealand": "NZ", "Norway": "NO",
+    "Philippines": "PH", "Poland": "PL", "Portugal": "PT", "Romania": "RO",
+    "Saudi Arabia": "SA", "Singapore": "SG", "Slovakia": "SK",
+    "Slovenia": "SI", "South Africa": "ZA", "South Korea": "KR",
+    "Spain": "ES", "Sweden": "SE", "Switzerland": "CH", "Thailand": "TH",
+    "Turkey": "TR", "Ukraine": "UA", "United Arab Emirates": "AE",
+    "United Kingdom": "GB", "United States": "US", "Vietnam": "VN",
+}
+
+
+def _brave_country(value: str | None) -> str:
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if len(value) == 2 and value.isalpha():
+        return value.upper()
+    return BRAVE_COUNTRY_CODES.get(value, "")
 
 
 class SearchProviderError(RuntimeError):
@@ -102,9 +127,12 @@ class TavilyProvider(BaseProvider):
             "api_key": self.api_key,
             "query": query,
             "max_results": max(1, min(limit, 20)),
-            "search_depth": "basic",
+            "search_depth": "advanced",
             "include_answer": False,
+            "topic": "general",
         }
+        if country:
+            payload["country"] = country
         data = self._post("https://api.tavily.com/search", payload)
         rows = data.get("results") or []
         return [
@@ -119,8 +147,9 @@ class BraveProvider(BaseProvider):
 
     def search(self, query, limit=6, country=None):
         params = {"q": query, "count": max(1, min(limit, 20))}
-        if country:
-            params["country"] = country
+        code = _brave_country(country)
+        if code:
+            params["country"] = code
         data = self._get(
             "https://api.search.brave.com/res/v1/web/search",
             params=params,

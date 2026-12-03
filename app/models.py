@@ -73,6 +73,12 @@ class Company(db.Model):
     recommended_action = db.Column(db.String(255))
     research_summary = db.Column(db.Text)
     analysis_source = db.Column(db.String(40), default="none")
+    verification_status = db.Column(db.String(30), default="unverified", nullable=False, index=True)
+    country_evidence = db.Column(db.JSON, default=list)
+    buyer_status = db.Column(db.String(30), default="unverified", nullable=False, index=True)
+    buyer_status_reason = db.Column(db.Text)
+    source_type = db.Column(db.String(30), default="company")
+    verified_at = db.Column(db.DateTime)
     status = db.Column(db.String(30), default="new", nullable=False, index=True)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=utcnow, onupdate=utcnow, nullable=False)
@@ -104,6 +110,8 @@ class Company(db.Model):
             "category": self.category,
             "lead_score": self.lead_score,
             "qualification": self.qualification,
+            "verification_status": self.verification_status,
+            "buyer_status": self.buyer_status,
             "status": self.status,
         }
 
@@ -165,6 +173,20 @@ class SearchJob(db.Model):
     results_found = db.Column(db.Integer, default=0)
     companies_found = db.Column(db.Integer, default=0)
     new_companies = db.Column(db.Integer, default=0)
+    queries_total = db.Column(db.Integer, default=0)
+    queries_completed = db.Column(db.Integer, default=0)
+    directories_found = db.Column(db.Integer, default=0)
+    data_platforms_found = db.Column(db.Integer, default=0)
+    company_sites_found = db.Column(db.Integer, default=0)
+    companies_researched = db.Column(db.Integer, default=0)
+    verified_companies = db.Column(db.Integer, default=0)
+    qualified_buyers = db.Column(db.Integer, default=0)
+    duplicates_removed = db.Column(db.Integer, default=0)
+    current_stage = db.Column(db.String(40), default="queued")
+    current_query = db.Column(db.Text)
+    current_company = db.Column(db.String(255))
+    stage_state = db.Column(db.JSON, default=dict)
+    cancel_requested = db.Column(db.Boolean, default=False, nullable=False)
     created_by = db.Column(db.String(60))
     started_at = db.Column(db.DateTime)
     finished_at = db.Column(db.DateTime)
@@ -172,6 +194,10 @@ class SearchJob(db.Model):
 
     results = db.relationship("SearchResult", back_populates="job", cascade="all, delete-orphan")
     sources = db.relationship("SourceRecord", back_populates="job", cascade="all, delete-orphan")
+    events = db.relationship(
+        "SearchProgressEvent", back_populates="job", cascade="all, delete-orphan",
+        order_by="SearchProgressEvent.created_at",
+    )
 
     @property
     def duration_seconds(self):
@@ -191,6 +217,10 @@ class SearchResult(db.Model):
     domain = db.Column(db.String(255))
     company_id = db.Column(db.Integer, db.ForeignKey("companies.id", ondelete="SET NULL"))
     outcome = db.Column(db.String(30), default="pending")
+    source_type = db.Column(db.String(30), default="company")
+    target_country = db.Column(db.String(120))
+    verification_status = db.Column(db.String(30), default="unverified")
+    buyer_status = db.Column(db.String(30), default="unverified")
     analysis = db.Column(db.JSON, default=dict)
     created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
@@ -212,6 +242,23 @@ class SourceRecord(db.Model):
     fetched_at = db.Column(db.DateTime, default=utcnow, nullable=False)
 
     job = db.relationship("SearchJob", back_populates="sources")
+
+
+class SearchProgressEvent(db.Model):
+    __tablename__ = "search_progress_events"
+
+    id = db.Column(db.Integer, primary_key=True)
+    search_job_id = db.Column(
+        db.Integer, db.ForeignKey("search_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    stage = db.Column(db.String(40), nullable=False, index=True)
+    event_type = db.Column(db.String(30), default="activity", nullable=False)
+    level = db.Column(db.String(20), default="info", nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    meta = db.Column(db.JSON, default=dict)
+    created_at = db.Column(db.DateTime, default=utcnow, nullable=False)
+
+    job = db.relationship("SearchJob", back_populates="events")
 
 
 class EmailDraft(db.Model):

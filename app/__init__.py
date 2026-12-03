@@ -1,3 +1,4 @@
+from __future__ import annotations
 import logging
 from logging.handlers import RotatingFileHandler
 
@@ -16,9 +17,35 @@ def _ensure_schema_columns(app: Flask):
         "companies": {
             "purchasing_requirements": "TEXT",
             "product_compatibility": "TEXT",
+            "verification_status": "VARCHAR(30) DEFAULT 'unverified'",
+            "country_evidence": "TEXT",
+            "buyer_status": "VARCHAR(30) DEFAULT 'unverified'",
+            "buyer_status_reason": "TEXT",
+            "source_type": "VARCHAR(30) DEFAULT 'company'",
+            "verified_at": "DATETIME",
         },
         "search_jobs": {
             "max_companies": "INTEGER DEFAULT 15",
+            "queries_total": "INTEGER DEFAULT 0",
+            "queries_completed": "INTEGER DEFAULT 0",
+            "directories_found": "INTEGER DEFAULT 0",
+            "data_platforms_found": "INTEGER DEFAULT 0",
+            "company_sites_found": "INTEGER DEFAULT 0",
+            "companies_researched": "INTEGER DEFAULT 0",
+            "verified_companies": "INTEGER DEFAULT 0",
+            "qualified_buyers": "INTEGER DEFAULT 0",
+            "duplicates_removed": "INTEGER DEFAULT 0",
+            "current_stage": "VARCHAR(40) DEFAULT 'queued'",
+            "current_query": "TEXT",
+            "current_company": "VARCHAR(255)",
+            "stage_state": "TEXT",
+            "cancel_requested": "BOOLEAN DEFAULT 0",
+        },
+        "search_results": {
+            "source_type": "VARCHAR(30) DEFAULT 'company'",
+            "target_country": "VARCHAR(120)",
+            "verification_status": "VARCHAR(30) DEFAULT 'unverified'",
+            "buyer_status": "VARCHAR(30) DEFAULT 'unverified'",
         },
         "email_messages": {
             "classification": "VARCHAR(40)",
@@ -173,7 +200,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             counts["followups"] = FollowUp.query.filter(
                 FollowUp.done.is_(False), FollowUp.due_date <= utcnow().date()
             ).count()
-            counts["new_leads"] = Company.query.filter(Company.status == "new").count()
+            counts["new_leads"] = Company.query.filter(
+                Company.status == "new", Company.verification_status == "verified"
+            ).count()
         return {
             "nav_counts": counts,
             "current_user": session.get("user"),

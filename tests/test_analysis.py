@@ -48,7 +48,7 @@ def test_build_queries_combines_country_and_keyword():
     }
     queries = analysis.build_queries(params, max_queries=3)
     assert queries
-    assert all("Germany" in query for query in queries)
+    assert all(("Germany" in query or "Deutschland" in query) for query in queries)
 
 
 def test_heuristic_scores_relevant_distributor():

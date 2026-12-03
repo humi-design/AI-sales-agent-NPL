@@ -8,7 +8,7 @@ for discovering, researching and emailing international industrial fastener buye
 ## Commands
 
 ```bash
-python3 -m pytest -q          # 68 tests, temporary SQLite, no network
+python3 -m pytest -q          # 83 tests, temporary SQLite, no network
 python3 -m compileall -q app  # syntax check
 python3 run.py                # dev server on PORT (default 12000)
 python3 manage.py status      # config presence + integration status, no secret values
@@ -18,6 +18,9 @@ python3 manage.py daily       # synchronous daily discovery for cron
 The app creates `instance/nirmal.db` and `instance/app.log` on first start. Both are
 gitignored, as is `.env` and any `secrets.env`. Bootstrap is vendored under
 `app/static/vendor/`; do not add a CDN dependency.
+
+Python 3.9+ is supported. Modules using union annotations start with
+`from __future__ import annotations`; keep that import when adding new union types.
 
 ## Architecture notes
 
@@ -39,8 +42,25 @@ gitignored, as is `.env` and any `secrets.env`. Bootstrap is vendored under
   credentials or provider errors surface to the user. Credentials come only from
   `TAVILY_API_KEY` / `BRAVE_API_KEY` on the server.
 - `app/services/discovery.py` owns the live search pipeline: query generation, provider
-  calls, directory extraction, website research, scoring, dedupe and persistence.
+  calls, source classification, directory extraction, website research, deterministic
+  country verification, buyer qualification, scoring, dedupe and persistence.
   `SearchJob.max_companies` caps new companies per run; manual searches allow 1-20.
+- `app/services/country_profiles.py` defines native-language terms, country names and
+  address/phone evidence for the core target markets, with an English fallback for any
+  other country. `app/services/source_classifier.py` rejects directories, data platforms,
+  marketplaces, media and standards bodies as companies. `app/services/verification.py`
+  verifies the target country from domain TLD, address, phone and legal-form evidence.
+  `app/services/qualification.py` separates confirmed buyers, potential buyers,
+  manufacturers, not-a-buyer sources and unverified companies.
+- Only verified companies in the target country can be saved. Unverified or foreign
+  companies stay in the search result with an explanation and are excluded from the
+  dashboard, Companies default list and manual save path.
+- `app/services/search_progress.py` persists stage state and `SearchProgressEvent` rows.
+  `GET /api/search-jobs/<id>` returns stages, counters, current query/company and the
+  activity trail. `POST /api/search-jobs/<id>/cancel` sets cooperative cancellation.
+  The Find Buyers page polls this endpoint and resumes after a refresh via `?job=<id>`.
+- Tavily requests use `search_depth=advanced` and pass a country when available; result
+  count remains capped by `max_results_per_query` (1-20).
 - The main navigation is Home, Find Buyers, Companies, Email Workspace, Sales Pipeline
   and Settings. The activity log remains reachable from Home and the account menu.
 - Find Buyers supports both natural-language queries and deterministic filters for
